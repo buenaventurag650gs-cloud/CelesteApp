@@ -73,6 +73,26 @@ svg:not(.chart) { width: 20px; height: 20px; fill: none; stroke: currentColor; s
   box-shadow: var(--shadow);
 }
 .brand { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 20px 12px; }
+/* Marca de familia. Celeste no carga familia.css (tiene su propio sistema de
+   estilos), así que el bloque se repite aquí, como en PULSO, para que el logo
+   y el nombre se vean igual que en el resto de las apps de PlanoExacto.
+   El panel mide 320 px, así que va en la medida compacta. */
+.marca-familia { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); transition: opacity .15s; }
+.marca-familia:hover { opacity: .72; }
+.marca-familia > img { display: block; width: 44px; height: auto; flex: none; }
+.marca-familia > img.lg-oscuro { display: none; }
+.mf-txt { display: flex; flex-direction: column; gap: 4px; }
+.mf-wm { font: 300 17px/1 "Jost", var(--font); letter-spacing: .09em; text-transform: uppercase; white-space: nowrap; }
+.mf-wm b { font-weight: 700; }
+.mf-wm i { font-style: normal; color: var(--accent); }
+.mf-app { font: 700 10.5px/1 "Jost", var(--font); letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; color: var(--accent); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .marca-familia > img.lg-claro { display: none; }
+  :root:not([data-theme="light"]) .marca-familia > img.lg-oscuro { display: block; }
+}
+:root[data-theme="dark"] .marca-familia > img.lg-claro { display: none; }
+:root[data-theme="dark"] .marca-familia > img.lg-oscuro { display: block; }
+
 .wordmark {
   font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1;
   letter-spacing: -0.01em; margin: 0;
