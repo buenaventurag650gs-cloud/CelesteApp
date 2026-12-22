@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Favicon de la familia PlanoExacto: cuadrado redondeado en el acento de la app
        y el mismo glifo de línea que usa su tarjeta en planoexactocr.com. -->
-  <rect width="64" height="64" rx="14" fill="#2F7FC1"/>
+  <rect width="64" height="64" rx="14" fill="#0F95A4"/>
   <g transform="translate(12 12) scale(1.6667)" fill="none" stroke="#fff"
      stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.4-1.8A4 4 0 0 0 7 19h10.5z"/></g>
 </svg>

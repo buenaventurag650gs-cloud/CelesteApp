@@ -6,10 +6,10 @@
   --ink: #12324a;
   --muted: #5d7488;
   --line: #d3e0ea;
-  /* Acento de CELESTE en la familia PlanoExacto: "caribe", el azul de mar de la
-     paleta compartida (familia.css). Antes era un azul propio, parecido pero no
+  /* Acento de CELESTE en la familia PlanoExacto: "laguna" de la paleta compartida
+     (familia.css). Antes era un azul propio, parecido pero no
      igual al de las demás apps. */
-  --accent: #0691BB;
+  --accent: #0F95A4;
   --accent-soft: #dcebf7;
   --warm: #b8661f;
   --warm-soft: #f5e3d2;
@@ -28,7 +28,7 @@
     --ink: #e2edf5;
     --muted: #93a9bb;
     --line: #24405a;
-    --accent: #30BCED;
+    --accent: #08C2D5;
     --accent-soft: #173a57;
     --warm: #f0a35a;
     --warm-soft: #3f2b1a;
@@ -43,7 +43,7 @@
   --ink: #e2edf5;
   --muted: #93a9bb;
   --line: #24405a;
-  --accent: #30BCED;
+  --accent: #08C2D5;
   --accent-soft: #173a57;
   --warm: #f0a35a;
   --warm-soft: #3f2b1a;
