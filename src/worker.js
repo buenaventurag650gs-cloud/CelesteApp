@@ -536,7 +536,7 @@ async function placeName(url, ctx) {
   const la = lat.toFixed(3), lo = lon.toFixed(3);
   return cachedJSON(`https://celeste.cache/lugar/${la},${lo}`, 2592000, ctx, async () => {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${la}&lon=${lo}&zoom=16&addressdetails=1&accept-language=es`, {
-      headers: { "User-Agent": "CelesteApp/0.2 (+https://celesteapp.buenaventurag650gs.workers.dev)", Referer: "https://celesteapp.buenaventurag650gs.workers.dev/" },
+      headers: { "User-Agent": "CelesteApp/0.2 (+https://celeste.planoexactocr.com)", Referer: "https://celeste.planoexactocr.com/" },
     });
     if (!r.ok) return { nombre: null };
     const j = await r.json();

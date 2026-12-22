@@ -4,6 +4,9 @@ Visor climático de Costa Rica: radar de lluvia (COCESNA), satélite GOES, lluvi
 mar, suelo, vegetación, partículas e incendios (NASA GIBS), y pronóstico y clima histórico de
 cualquier punto (Open-Meteo / ERA5).
 
+## Dirección
+`https://celeste.planoexactocr.com` (dominio personalizado del Worker; configurado en `wrangler.jsonc`).
+
 ## Estructura
 - `src/worker.js` — Worker de Cloudflare: puente al radar de COCESNA (`/api/radar/*`) y contraseña opcional.
 - `public/` — la página (Leaflet).

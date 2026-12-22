@@ -9,5 +9,10 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  // Dirección oficial de CELESTE (el dominio ya está en la zona planoexactocr.com de Cloudflare).
+  "routes": [{ "pattern": "celeste.planoexactocr.com", "custom_domain": true }],
+  // Se deja encendida la dirección vieja (workers.dev) unos días. Cuando todo esté verificado,
+  // cambiar a false y volver a publicar para apagarla.
+  "workers_dev": true,
   "observability": { "enabled": true }
 }
