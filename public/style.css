@@ -6,7 +6,10 @@
   --ink: #12324a;
   --muted: #5d7488;
   --line: #d3e0ea;
-  --accent: #2f7fc1;
+  /* Acento de CELESTE en la familia PlanoExacto: "caribe", el azul de mar de la
+     paleta compartida (familia.css). Antes era un azul propio, parecido pero no
+     igual al de las demás apps. */
+  --accent: #0691BB;
   --accent-soft: #dcebf7;
   --warm: #b8661f;
   --warm-soft: #f5e3d2;
@@ -25,7 +28,7 @@
     --ink: #e2edf5;
     --muted: #93a9bb;
     --line: #24405a;
-    --accent: #6bb4ee;
+    --accent: #30BCED;
     --accent-soft: #173a57;
     --warm: #f0a35a;
     --warm-soft: #3f2b1a;
@@ -40,7 +43,7 @@
   --ink: #e2edf5;
   --muted: #93a9bb;
   --line: #24405a;
-  --accent: #6bb4ee;
+  --accent: #30BCED;
   --accent-soft: #173a57;
   --warm: #f0a35a;
   --warm-soft: #3f2b1a;
@@ -73,6 +76,11 @@ svg:not(.chart) { width: 20px; height: 20px; fill: none; stroke: currentColor; s
   box-shadow: var(--shadow);
 }
 .brand { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 20px 12px; }
+/* Franja de familia: la misma barra de 4 px que llevan las demás apps arriba
+   (60 % tinta, 40 % acento). Acá se repite porque Celeste no carga familia.css. */
+.franja { position: fixed; top: 0; left: 0; right: 0; z-index: 500; height: 4px;
+          background: linear-gradient(90deg, var(--ink) 0 60%, var(--accent) 60%); }
+
 /* Marca de familia. Celeste no carga familia.css (tiene su propio sistema de
    estilos), así que el bloque se repite aquí, como en PULSO, para que el logo
    y el nombre se vean igual que en el resto de las apps de PlanoExacto.
