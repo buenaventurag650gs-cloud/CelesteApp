@@ -186,11 +186,14 @@
   map.getPane("redpa").classList.add("capa-datos", "capa-red");
   map.createPane("redaero").style.zIndex = 459; // pocos puntos: van encima de las superficies
   map.getPane("redaero").classList.add("capa-datos", "capa-red");
+  map.createPane("redsismo").style.zIndex = 460;
+  map.getPane("redsismo").classList.add("capa-datos", "capa-red");
   map.createPane("referencia").style.zIndex = 458;
   map.getPane("referencia").style.pointerEvents = "none";
   const rendIMN = L.canvas({ pane: "redimn", padding: 0.3 }).addTo(map);
   const rendPA = L.canvas({ pane: "redpa", padding: 0.3 }).addTo(map);
   const rendAero = L.canvas({ pane: "redaero", padding: 0.3 }).addTo(map);
+  const rendSismo = L.canvas({ pane: "redsismo", padding: 0.3 }).addTo(map);
 
   // Etiquetas con el valor solo al acercarse
   const syncLabels = () => map.getContainer().classList.toggle("ver-etiquetas", map.getZoom() >= 10);
@@ -616,4 +619,77 @@
   const ICON_IMN = `<span class="pop-ico">${(C.icon && C.icon("station")) || ""}</span>`;
   const ICON_PA = ICON_IMN;
   const ICON_AERO = `<span class="pop-ico">${(C.icon && C.icon("plane")) || ""}</span>`;
+
+  // ----- Sismos (USGS) -----
+  // Costa Rica no publica un catálogo sísmico abierto en vivo (la RSN de la UCR solo tiene boletines
+  // mensuales y un catálogo histórico); se usa el servicio del USGS, que cubre el país en tiempo real
+  // y es de dominio público. Últimos 30 días, magnitud 2.0 o mayor.
+  const sismo = { on: false, group: null, list: null };
+  const ICON_SISMO = `<span class="pop-ico">${(C.icon && C.icon("quake")) || ""}</span>`;
+
+  // Color por profundidad (convención usual en sismología): superficiales son el riesgo que más se siente
+  function colorProf(km) {
+    if (!Number.isFinite(km)) return "#8796a3";
+    if (km < 35) return "#c4452f";   // superficial
+    if (km < 70) return "#e08f3c";   // intermedia someras
+    if (km < 150) return "#d7c23a";  // intermedia
+    return "#3c6fb0";                // profunda
+  }
+  function radioMag(m) {
+    if (!Number.isFinite(m)) return 4;
+    return Math.max(3, Math.min(16, 2.2 * Math.pow(1.6, m - 2)));
+  }
+
+  function popupSismo(s) {
+    const old = Date.now() - s.hora;
+    return `<div class="pop">
+      <div class="pop-head">${ICON_SISMO}<div><b>M${C.fmtNum1.format(s.mag)}${s.tipoMag ? ` (${s.tipoMag})` : ""}</b><div class="pop-meta">${esc(s.lugar || "Costa Rica")}</div></div></div>
+      <div class="pop-time">${fmtTime(s.hora)} · hace ${C.ago(new Date(s.hora))}</div>
+      <table class="pop-vals">
+        <tr><td>Profundidad</td><td><b>${Number.isFinite(s.prof) ? C.fmtNum1.format(s.prof) : "–"}</b> km</td></tr>
+        <tr><td>Coordenadas</td><td><b>${s.lat.toFixed(3)}, ${s.lon.toFixed(3)}</b></td></tr>
+        ${s.sentido ? `<tr><td>Reportes "¿lo sintió?"</td><td><b>${s.sentido}</b></td></tr>` : ""}
+        ${s.tsunami ? `<tr><td colspan="2"><b>Con posible alerta de tsunami</b></td></tr>` : ""}
+      </table>
+      <div class="pop-foot">${s.revisado ? "Localización revisada" : "Localización automática, preliminar"}.<br>Fuente: USGS (catálogo mundial; Costa Rica no publica uno propio en vivo).${s.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Ver en el USGS</a>` : ""}</div>
+    </div>`;
+  }
+
+  function drawSismo() {
+    if (sismo.group) map.removeLayer(sismo.group);
+    if (!sismo.on || !sismo.list) return;
+    const g = L.layerGroup();
+    sismo.list.forEach((s) => {
+      if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return;
+      const m = L.circleMarker([s.lat, s.lon], {
+        pane: "redsismo", renderer: rendSismo, bubblingMouseEvents: false, radius: radioMag(s.mag),
+        fillColor: colorProf(s.prof), fillOpacity: 0.55, color: colorProf(s.prof), weight: 1.4,
+      });
+      m.bindTooltip(`M${C.fmtNum1.format(s.mag)}`, { direction: "top", offset: [0, -4], className: "est-lbl" });
+      m.bindPopup(() => popupSismo(s), { maxWidth: 320, className: "pop-est" });
+      m.addTo(g);
+    });
+    sismo.group = g.addTo(map);
+  }
+
+  C.ext.redsismo = async (on, box) => {
+    sismo.on = on;
+    const extra = $(".layer-extra", box);
+    if (on && !extra.dataset.ready) {
+      extra.dataset.ready = "1";
+      extra.insertAdjacentHTML("afterbegin", `<p class="stamp sismo-stamp">Cargando sismos…</p>
+        <p class="layer-desc">Sismos de los últimos 30 días, magnitud 2.0 o mayor, del catálogo del USGS. El color indica la profundidad (rojo: superficial, por debajo de 35 km; azul: profunda) y el tamaño, la magnitud. Toca un punto para ver el detalle.</p>`);
+    }
+    if (!on) { if (sismo.group) map.removeLayer(sismo.group); return; }
+    try {
+      const data = await fetch("/api/sismos").then((r) => r.json());
+      sismo.list = data.sismos || [];
+      drawSismo();
+      const d7 = sismo.list.filter((s) => Date.now() - s.hora < 7 * 86400000).length;
+      $(".sismo-stamp", box).textContent = `${sismo.list.length} sismos de magnitud 2.0+ en los últimos 30 días (${d7} en los últimos 7).`;
+    } catch (e) {
+      console.error("sismos", e);
+      $(".sismo-stamp", box).textContent = "No se pudieron cargar los sismos.";
+    }
+  };
 })();
