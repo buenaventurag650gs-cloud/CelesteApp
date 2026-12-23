@@ -552,16 +552,26 @@ async function placeName(url, ctx) {
 
 // Aeropuertos (METAR): estado del tiempo cada hora
 async function airports(ctx) {
-  return cachedJSON("https://celeste.cache/metar/cr", 600, ctx, async () => {
-    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=8,-86.2,11.3,-82.5&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
+  // cr2: la forma del objeto cambió al agregar las demás variables del METAR; clave nueva para no servir la caché vieja
+  return cachedJSON("https://celeste.cache/metar/cr2", 600, ctx, async () => {
+    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=8,-86.2,11.3,-82.5&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" } });
     if (!r.ok) return { aeropuertos: [] };
     const j = await r.json();
     const latest = {};
     j.forEach((m) => { if (!latest[m.icaoId] || m.obsTime > latest[m.icaoId].obsTime) latest[m.icaoId] = m; });
     return {
       aeropuertos: Object.values(latest).map((m) => ({
-        id: m.icaoId, nombre: m.name, lat: m.lat, lon: m.lon, hora: m.obsTime, temp: m.temp,
-        wx: m.wxString || "", nubes: (m.clouds || []).map((c) => c.cover).join(" "), crudo: m.rawOb,
+        id: m.icaoId, nombre: m.name, lat: m.lat, lon: m.lon, alt: m.elev, hora: m.obsTime, temp: m.temp,
+        // Variables que el METAR ya traía y que antes se descartaban
+        rocio: m.dewp,   // punto de rocío, °C
+        vdir: m.wdir,    // dirección del viento, grados ("VRB" cuando es variable)
+        vel: m.wspd,     // viento sostenido, nudos
+        rafaga: m.wgst,  // ráfaga, nudos
+        vis: m.visib,    // visibilidad horizontal, millas ("10+" cuando no hay límite)
+        qnh: m.altim,    // presión reducida al nivel del mar (QNH), hPa
+        wx: m.wxString || "", nubes: (m.clouds || []).map((c) => c.cover).join(" "),
+        capas: (m.clouds || []).map((c) => [c.cover, c.base]), // nubosidad y altura de la base, en pies
+        crudo: m.rawOb,
       })),
     };
   });

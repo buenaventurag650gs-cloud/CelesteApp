@@ -365,6 +365,7 @@
     dust: '<circle cx="6" cy="8" r="1.2"/><circle cx="12" cy="6" r="1.2"/><circle cx="18" cy="9" r="1.2"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="14" r="1.2"/><circle cx="7" cy="18" r="1.2"/><circle cx="17" cy="19" r="1.2"/>',
     flame: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 2 1.2 3 2 3 0-3-1-5.5.5-8z"/>',
     region: '<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14" stroke-dasharray="2 2"/>',
+    plane: '<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4l2 1.5V20l-3.5-1L8.5 20v-1.5L10.5 17v-4l-7 2v-2l7-4z"/>',
   };
   const icon = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ""}</svg>`;
   // Fuentes: sigla, país y color de la ficha
@@ -375,6 +376,7 @@
     nasa: { name: "NASA", cc: "", cls: "src-nasa", title: "NASA GIBS" },
     noaa: { name: "NOAA", cc: "", cls: "src-nasa", title: "NOAA GOES-Este vía NASA GIBS" },
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
+    awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
   };
   const chip = (k) => { const s = SOURCES[k]; return s ? `<span class="src ${s.cls}" title="${s.title}">${s.name}${s.cc ? `<i>${s.cc}</i>` : ""}</span>` : ""; };
 
@@ -410,6 +412,7 @@
             { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
           ],
         },
+        { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos del país, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto, cada hora.", opacity: 1 },
         { key: "redpa", tech: "Estaciones satelitales del IMHPA (occidente de Panamá y franja fronteriza). Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá y la frontera sur", desc: "Occidente de Panamá: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos. Informan la zona sur de Costa Rica.", opacity: 1 },
       ],
     },
