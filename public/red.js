@@ -184,10 +184,13 @@
   map.getPane("redimn").classList.add("capa-datos", "capa-red");
   map.createPane("redpa").style.zIndex = 456;
   map.getPane("redpa").classList.add("capa-datos", "capa-red");
+  map.createPane("redaero").style.zIndex = 459; // pocos puntos: van encima de las superficies
+  map.getPane("redaero").classList.add("capa-datos", "capa-red");
   map.createPane("referencia").style.zIndex = 458;
   map.getPane("referencia").style.pointerEvents = "none";
   const rendIMN = L.canvas({ pane: "redimn", padding: 0.3 }).addTo(map);
   const rendPA = L.canvas({ pane: "redpa", padding: 0.3 }).addTo(map);
+  const rendAero = L.canvas({ pane: "redaero", padding: 0.3 }).addTo(map);
 
   // Etiquetas con el valor solo al acercarse
   const syncLabels = () => map.getContainer().classList.toggle("ver-etiquetas", map.getZoom() >= 10);
@@ -454,6 +457,101 @@
     }
   };
 
+  // ----- Aeropuertos (METAR) -----
+  // Los reportes aeronáuticos del Aviation Weather Center (NOAA) ya se descargaban para saber si llovía
+  // en cada aeropuerto. Traen además viento, ráfaga, punto de rocío, visibilidad, presión y nubosidad.
+  const aero = { on: false, group: null, list: null };
+
+  // Nubosidad del METAR: octavos de cielo cubierto
+  const CLOUD = { SKC: "Despejado", CLR: "Despejado", NCD: "Despejado", NSC: "Sin nubes de interés", CAVOK: "Despejado", FEW: "Pocas nubes", SCT: "Parcialmente nublado", BKN: "Muy nublado", OVC: "Cubierto" };
+  const MI = 1.609344; // milla terrestre a km
+  const FT = 0.3048;   // pie a metro
+
+  // Humedad relativa a partir de temperatura y punto de rocío (fórmula de Magnus)
+  function humedad(t, td) {
+    if (!Number.isFinite(t) || !Number.isFinite(td)) return null;
+    const e = (x) => Math.exp((17.625 * x) / (243.04 + x));
+    return Math.max(0, Math.min(100, 100 * e(td) / e(t)));
+  }
+  // La visibilidad llega como número o como texto ("10+")
+  function visKm(v) {
+    if (v == null) return null;
+    const n = parseFloat(String(v));
+    if (!Number.isFinite(n)) return null;
+    return { km: n * MI, mas: /\+/.test(String(v)) };
+  }
+
+  function popupAero(a) {
+    const t = a.hora ? a.hora * 1000 : null;
+    const old = t && Date.now() - t > 2.5 * H1;
+    const wxText = (C.stations && C.stations.wxText) || (() => "");
+    const hr = humedad(a.temp, a.rocio);
+    const vis = visKm(a.vis);
+    const vel = Number.isFinite(a.vel) ? a.vel * KT : null;
+    const dir = Number.isFinite(a.vdir) ? a.vdir : null;
+    let h = "";
+    if (Number.isFinite(a.temp)) h += `<tr><td>Temperatura</td><td><b>${C.fmtNum1.format(a.temp)}</b> °C</td></tr>`;
+    if (Number.isFinite(a.rocio)) h += `<tr><td>Punto de rocío</td><td><b>${C.fmtNum1.format(a.rocio)}</b> °C</td></tr>`;
+    if (hr != null) h += `<tr><td>Humedad relativa</td><td><b>${C.fmtNum.format(hr)}</b> %</td></tr>`;
+    if (vel != null) h += `<tr><td>Viento</td><td><b>${vel < 1 ? "Calma" : `${C.fmtNum.format(vel)} km/h`}</b>${dir != null && vel >= 1 ? ` del ${cardinal(dir)} (${C.fmtNum.format(dir)}°)` : a.vdir === "VRB" ? " variable" : ""}</td></tr>`;
+    if (Number.isFinite(a.rafaga)) h += `<tr><td>Ráfaga</td><td><b>${C.fmtNum.format(a.rafaga * KT)}</b> km/h</td></tr>`;
+    h += `<tr><td>Tiempo presente</td><td><b>${wxText(a.wx)}</b></td></tr>`;
+    if (a.capas && a.capas.length) {
+      const txt = a.capas.map(([c, base]) => `${CLOUD[c] || c}${Number.isFinite(base) ? ` a ${C.fmtNum.format(base * FT)} m` : ""}`).join("<br>");
+      h += `<tr><td>Nubosidad</td><td><b>${txt}</b></td></tr>`;
+    }
+    if (vis) h += `<tr><td>Visibilidad</td><td><b>${vis.mas ? "más de " : ""}${C.fmtNum.format(vis.km)}</b> km</td></tr>`;
+    if (Number.isFinite(a.qnh)) h += `<tr><td>Presión al nivel del mar (QNH)</td><td><b>${C.fmtNum1.format(a.qnh)}</b> hPa</td></tr>`;
+    return `<div class="pop">
+      <div class="pop-head">${ICON_AERO}<div><b>${esc(a.nombre || a.id)}</b><div class="pop-meta">${esc(a.id)} · METAR · <span class="st st-${old ? "atrasada" : "al-dia"}">${old ? "Sin datos recientes" : "Al día"}</span></div></div></div>
+      <div class="pop-time${old ? " viejo" : ""}">Dato de ${fmtTime(t)}${old && t ? ` · hace ${C.ago(new Date(t))}` : ""}</div>
+      <table class="pop-vals">${h}</table>
+      <div class="pop-foot">${Number.isFinite(a.alt) ? `Elevación: ${C.fmtNum.format(a.alt)} m · ` : ""}Observación aeronáutica cada hora.<br>Fuente: Aviation Weather Center (NOAA). Reporte: <code>${esc(a.crudo || "")}</code></div>
+    </div>`;
+  }
+
+  function drawAero() {
+    if (aero.group) map.removeLayer(aero.group);
+    if (!aero.on || !aero.list) return;
+    const g = L.layerGroup();
+    const p = MODES.temp.p;
+    aero.list.forEach((a) => {
+      const c = Number.isFinite(a.temp) ? C.bandColor(p, a.temp) : null;
+      const m = L.circleMarker([a.lat, a.lon], {
+        pane: "redaero", renderer: rendAero, bubblingMouseEvents: false, radius: 5.5,
+        fillColor: c || "#ffffff", fillOpacity: 1, color: "#173247", weight: 1.6,
+      });
+      m.bindTooltip(Number.isFinite(a.temp) ? `${C.fmtNum.format(a.temp)}°` : esc(a.id), { permanent: true, direction: "right", offset: [6, 0], className: "est-lbl" });
+      m.bindPopup(() => popupAero(a), { maxWidth: 320, className: "pop-est" });
+      hoverLabel(m);
+      m.addTo(g);
+    });
+    aero.group = g.addTo(map);
+  }
+
+  C.ext.redaero = async (on, box) => {
+    aero.on = on;
+    const extra = $(".layer-extra", box);
+    if (on && !extra.dataset.ready) {
+      extra.dataset.ready = "1";
+      extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.temp.p)}</div><p class="stamp aero-stamp">Cargando aeropuertos…</p>
+        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión.</p>`);
+    }
+    if (!on) { if (aero.group) map.removeLayer(aero.group); return; }
+    try {
+      const data = await C.stations.load();
+      aero.list = (data.air || []).filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lon));
+      drawAero();
+      const frescos = aero.list.filter((a) => a.hora && Date.now() - a.hora * 1000 <= 2.5 * H1).length;
+      $(".aero-stamp", box).textContent = aero.list.length
+        ? `${aero.list.length} aeropuertos, ${frescos} con reporte de las últimas 2 horas.`
+        : "El Aviation Weather Center no devolvió reportes.";
+    } catch (e) {
+      console.error("red aero", e);
+      $(".aero-stamp", box).textContent = "No se pudieron cargar los aeropuertos.";
+    }
+  };
+
   // ----- Regiones climáticas (referencia) -----
   let regLayer = null;
   C.ext.regiones = async (on, box) => {
@@ -517,4 +615,5 @@
 
   const ICON_IMN = `<span class="pop-ico">${(C.icon && C.icon("station")) || ""}</span>`;
   const ICON_PA = ICON_IMN;
+  const ICON_AERO = `<span class="pop-ico">${(C.icon && C.icon("plane")) || ""}</span>`;
 })();

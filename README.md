@@ -1,8 +1,9 @@
 # Celeste
 
 Visor climático de Costa Rica: radar de lluvia (COCESNA), satélite GOES, lluvia estimada (IMERG),
-mar, suelo, vegetación, partículas e incendios (NASA GIBS), y pronóstico y clima histórico de
-cualquier punto (Open-Meteo / ERA5).
+mar, suelo, vegetación, partículas e incendios (NASA GIBS), estaciones automáticas (IMN e IMHPA),
+observaciones de aeropuertos (METAR del Aviation Weather Center de la NOAA), y pronóstico y clima
+histórico de cualquier punto (Open-Meteo / ERA5).
 
 ## Dirección
 `https://celeste.planoexactocr.com` (dominio personalizado del Worker; configurado en `wrangler.jsonc`).

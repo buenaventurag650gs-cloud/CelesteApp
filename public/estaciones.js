@@ -180,6 +180,7 @@
     [/RA/, "Lluvia"], [/DZ/, "Llovizna"], [/VCSH/, "Chubascos cerca"], [/FG/, "Niebla"], [/BR/, "Neblina"], [/HZ/, "Bruma"],
   ];
   const wxText = (wx) => (WX.find(([re]) => re.test(wx || "")) || [null, "Sin lluvia"])[1];
+  C.stations.wxText = wxText; // lo reutiliza la capa de aeropuertos en red.js
 
   function drawSurface(grid, ws, p, withOutline) {
     if (group) map.removeLayer(group);
