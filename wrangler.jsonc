@@ -4,6 +4,7 @@
   "name": "celesteapp",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
+  "routes": [{ "pattern": "celeste.planoexactocr.com", "custom_domain": true }],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
