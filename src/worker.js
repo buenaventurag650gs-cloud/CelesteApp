@@ -45,6 +45,7 @@ export default {
       if (url.pathname === "/api/estaciones/panama") return panamaStations(ctx);
       if (url.pathname === "/api/estaciones/panama/serie") return panamaSeries(url, ctx);
       if (url.pathname === "/api/estaciones/aeropuertos") return airports(ctx);
+      if (url.pathname === "/api/sismos") return sismos(ctx);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
     } catch (err) {
@@ -452,7 +453,8 @@ async function imnRegions(ctx) {
   });
 }
 
-// Panamá (IMHPA): estaciones del occidente (incluida la franja fronteriza con Costa Rica).
+// Panamá (IMHPA): estaciones automáticas de todo el país (antes solo se tomaba el occidente,
+// cerca de la frontera con Costa Rica; el servicio de IMHPA ya cubre la red nacional completa).
 // Lluvia de 24 h y las demás variables que publica cada estación; niveles de ríos aparte.
 const PA_SENSORS = {
   LLUVIA: "lluvia", TEMP_PROM: "temp", HR_PROM: "hr", P_BAROM: "pres", RAD_SOLAR: "rad",
@@ -476,7 +478,8 @@ async function panamaStations(ctx) {
         const j = await r.json();
         Object.values(j.estaciones || {}).forEach((e) => {
           const lat = num(e.latitud), lon = num(e.longitud);
-          if (lat == null || lon == null || lat >= 10.5 || lon >= -81.0) return;
+          // Cota de cordura (territorio de Panamá), no un recorte regional: descarta coordenadas erróneas.
+          if (lat == null || lon == null || lat < 6.5 || lat > 10.0 || lon < -83.5 || lon > -76.5) return;
           const v = Number.isFinite(e.sensor_valor_sin_format) ? e.sensor_valor_sin_format : num(e.sensor_valor);
           const unit = String(e.sensor_valor || "").replace(/^[-\d.,\s]+/, "").trim();
           const iso = paDate(e.sensor_fecha);
@@ -574,6 +577,48 @@ async function airports(ctx) {
         capas: (m.clouds || []).map((c) => [c.cover, c.base]), // nubosidad y altura de la base, en pies
         crudo: m.rawOb,
       })),
+    };
+  });
+}
+
+// ---------- Sismos ----------
+
+// Servicio FDSN de eventos del USGS: catálogo mundial, dominio público, sin llave de acceso.
+// Costa Rica no publica un catálogo sísmico abierto con API propia (la RSN de la UCR solo tiene
+// catálogo histórico descargable y boletines mensuales en PDF); el USGS sí cubre el país en vivo.
+async function sismos(ctx) {
+  return cachedJSON("https://celeste.cache/sismos", 300, ctx, async () => {
+    const dias = 30;
+    const fin = new Date();
+    const inicio = new Date(fin.getTime() - dias * 86400000);
+    const params = new URLSearchParams({
+      format: "geojson",
+      starttime: inicio.toISOString().slice(0, 19),
+      endtime: fin.toISOString().slice(0, 19),
+      // Caja un poco más ancha que el país, para no perder sismos cerca de la frontera o en el mar
+      minlatitude: "7.3", maxlatitude: "11.5", minlongitude: "-86.8", maxlongitude: "-81.8",
+      minmagnitude: "2.0",
+      orderby: "time",
+    });
+    const r = await fetch(`https://earthquake.usgs.gov/fdsnws/event/1/query?${params}`, {
+      headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" },
+    });
+    if (!r.ok) return { sismos: [] };
+    const j = await r.json();
+    return {
+      sismos: (j.features || []).map((f) => {
+        const p = f.properties || {}, g = f.geometry || {};
+        const [lon, lat, prof] = g.coordinates || [];
+        return {
+          id: f.id, mag: p.mag, tipoMag: p.magType, lugar: p.place, hora: p.time,
+          lon, lat, prof, // profundidad en km
+          sentido: p.felt,      // reportes de "¿lo sintió?" recibidos por el USGS (casi siempre null en CR)
+          alerta: p.alert,      // alerta PAGER de impacto (null si no aplica)
+          tsunami: p.tsunami === 1,
+          revisado: p.status === "reviewed",
+          url: p.url,
+        };
+      }),
     };
   });
 }
