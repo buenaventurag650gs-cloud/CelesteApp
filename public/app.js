@@ -366,6 +366,7 @@
     flame: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 2 1.2 3 2 3 0-3-1-5.5.5-8z"/>',
     region: '<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14" stroke-dasharray="2 2"/>',
     plane: '<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4l2 1.5V20l-3.5-1L8.5 20v-1.5L10.5 17v-4l-7 2v-2l7-4z"/>',
+    quake: '<path d="M3 15c1.5 0 1.5-2 3-2s1.5 2 3 2 1.5-2 3-2 1.5 2 3 2 1.5-2 3-2"/><circle cx="12" cy="9" r="1.3"/><path d="M8.5 9a3.5 3.5 0 0 1 7 0" stroke-dasharray="1.6 1.6"/>',
   };
   const icon = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ""}</svg>`;
   // Fuentes: sigla, país y color de la ficha
@@ -377,6 +378,7 @@
     noaa: { name: "NOAA", cc: "", cls: "src-nasa", title: "NOAA GOES-Este vía NASA GIBS" },
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
     awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
+    usgs: { name: "USGS", cc: "", cls: "src-nasa", title: "United States Geological Survey: catálogo mundial de sismos" },
   };
   const chip = (k) => { const s = SOURCES[k]; return s ? `<span class="src ${s.cls}" title="${s.title}">${s.name}${s.cc ? `<i>${s.cc}</i>` : ""}</span>` : ""; };
 
@@ -442,6 +444,14 @@
         { key: "ndvi", tech: "VIIRS SNPP, índice de vegetación (NDVI) de 16 días a 500 m.", type: "field", icon: "leaf", src: "nasa", id: "VIIRS_SNPP_L3_NDVI_16Day", name: "Verdor de la vegetación", desc: "VIIRS, 16 días. Bajo en zonas secas o deforestadas.", opacity: 0.75, pal: "ndvi", srcWidth: 860, sigma: 1.4 },
         { key: "aod", tech: "MODIS MAIAC, espesor óptico de aerosoles a 550 nm, diario.", type: "field", icon: "dust", src: "nasa", id: "MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth", name: "Partículas en el aire", desc: "MODIS, diaria. Humo, polvo y contaminación.", opacity: 0.75, pal: "aod", srcWidth: 680, sigma: 2 },
         { key: "fires", tech: "VIIRS NOAA-20, anomalías térmicas de 375 m detectadas el día anterior.", type: "fires", icon: "flame", src: "nasa", name: "Focos de incendio", desc: "VIIRS, focos detectados ayer.", opacity: 1 },
+      ],
+    },
+    {
+      title: "Otros riesgos",
+      icon: "quake",
+      more: true,
+      layers: [
+        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y alrededores: magnitud 2.0 o mayor, últimos 30 días. Costa Rica no publica un catálogo sísmico abierto en tiempo real (la RSN de la UCR solo tiene boletines mensuales y un catálogo histórico descargable); el USGS cubre el país con su red mundial. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+: ubicación, profundidad y magnitud.", opacity: 1 },
       ],
     },
     {
