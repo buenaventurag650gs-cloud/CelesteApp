@@ -34,6 +34,32 @@
   const DIRS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
   const cardinal = (d) => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 
+  // ---------- Flechas de viento (sobre estaciones IMN y aeropuertos) ----------
+  // Una flecha simple que apunta hacia donde sopla el viento (dirección del METAR/IMN + 180°,
+  // porque esa dirección se reporta como "de dónde viene"). Tamaño y color según la velocidad.
+  const WIND_BANDS = [
+    { max: 15, size: 14, w: 2.1, color: "#2c4a63" },
+    { max: 40, size: 18, w: 2.6, color: "#2c4a63" },
+    { max: 65, size: 22, w: 3, color: "#d9822b" },
+    { max: Infinity, size: 26, w: 3.4, color: "#c4452f" },
+  ];
+  const windBand = (v) => WIND_BANDS.find((b) => v <= b.max);
+  function windIcon(dirDeg, velKmh) {
+    const b = windBand(velKmh);
+    const s = b.size;
+    const rot = ((dirDeg + 180) % 360 + 360) % 360;
+    return L.divIcon({
+      className: "viento-ico",
+      html: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path d="M12 2 L12 21 M12 2 L6.5 9 M12 2 L17.5 9" fill="none" stroke="${b.color}" stroke-width="${b.w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+      iconSize: [s, s], iconAnchor: [s / 2, s + 6],
+    });
+  }
+  // Se omite si no hay dirección definida (viento variable, "VRB") o si está casi en calma
+  function windMarker(lat, lon, dirDeg, velKmh, pane) {
+    if (!Number.isFinite(dirDeg) || !Number.isFinite(velKmh) || velKmh < 2) return null;
+    return L.marker([lat, lon], { pane, icon: windIcon(dirDeg, velKmh), interactive: false, keyboard: false });
+  }
+
   const RAIN = C.PAL.rain.colors;
   const MODES = {
     rain1: { label: "Lluvia última hora", p: { levels: [0.5, 1, 2, 4, 8, 15, 30, 50], colors: RAIN, units: "mm en la última hora medida", fmt: C.fmtNum1 } },
@@ -233,6 +259,17 @@
     if (v == null) return "–";
     return mode === "temp" ? `${C.fmtNum.format(v)}°` : C.fmtNum1.format(v);
   }
+  // Viento más reciente de un sitio IMN (la primera estación del sitio que lo reporte)
+  function windOf(site) {
+    for (const m of site.members) {
+      const s = m.sum;
+      if (!s) continue;
+      const w = s.vals.find((v) => v.k === "wind");
+      const d = s.vals.find((v) => v.k === "dir");
+      if (w && d && Number.isFinite(w.v) && Number.isFinite(d.v)) return { vel: w.v, dir: d.v };
+    }
+    return null;
+  }
 
   // ----- IMN -----
   const imn = { on: false, mode: "rain1", group: null, sites: null, cells: null, box: null, t: null };
@@ -278,6 +315,8 @@
       m.bindPopup(() => popupIMN(site), { maxWidth: 320, className: "pop-est" });
       hoverLabel(m);
       m.addTo(g);
+      const w = windOf(site);
+      if (w) windMarker(site.lat, site.lon, w.dir, w.vel, "redimn")?.addTo(g);
     });
     imn.group = g.addTo(map);
   }
@@ -334,7 +373,7 @@
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
       extra.insertAdjacentHTML("afterbegin", `${modeButtons(imn.mode)}<div class="red-legend">${C.legendHTML(MODES[imn.mode].p)}</div><div class="red-sum"><p class="stamp">Cargando las 153 estaciones…</p></div>
-        <p class="layer-desc">Cada área es la zona más cercana a esa estación (hasta 25 km). Toca un punto para ver todo lo que reporta. Borde punteado: sin datos recientes.</p>`);
+        <p class="layer-desc">Cada área es la zona más cercana a esa estación (hasta 25 km). Toca un punto para ver todo lo que reporta. Borde punteado: sin datos recientes. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
       extra.addEventListener("click", (e) => {
         const b = e.target.closest("[data-rm]");
         if (!b) return;
@@ -528,6 +567,9 @@
       m.bindPopup(() => popupAero(a), { maxWidth: 320, className: "pop-est" });
       hoverLabel(m);
       m.addTo(g);
+      if (Number.isFinite(a.vdir) && Number.isFinite(a.vel)) {
+        windMarker(a.lat, a.lon, a.vdir, a.vel * KT, "redaero")?.addTo(g);
+      }
     });
     aero.group = g.addTo(map);
   }
@@ -538,7 +580,7 @@
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
       extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.temp.p)}</div><p class="stamp aero-stamp">Cargando aeropuertos…</p>
-        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión.</p>`);
+        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
     }
     if (!on) { if (aero.group) map.removeLayer(aero.group); return; }
     try {
