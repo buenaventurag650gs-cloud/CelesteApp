@@ -453,7 +453,8 @@ async function imnRegions(ctx) {
   });
 }
 
-// Panamá (IMHPA): estaciones del occidente (incluida la franja fronteriza con Costa Rica).
+// Panamá (IMHPA): estaciones automáticas de todo el país (antes solo se tomaba el occidente,
+// cerca de la frontera con Costa Rica; el servicio de IMHPA ya cubre la red nacional completa).
 // Lluvia de 24 h y las demás variables que publica cada estación; niveles de ríos aparte.
 const PA_SENSORS = {
   LLUVIA: "lluvia", TEMP_PROM: "temp", HR_PROM: "hr", P_BAROM: "pres", RAD_SOLAR: "rad",
@@ -477,7 +478,8 @@ async function panamaStations(ctx) {
         const j = await r.json();
         Object.values(j.estaciones || {}).forEach((e) => {
           const lat = num(e.latitud), lon = num(e.longitud);
-          if (lat == null || lon == null || lat >= 10.5 || lon >= -81.0) return;
+          // Cota de cordura (territorio de Panamá), no un recorte regional: descarta coordenadas erróneas.
+          if (lat == null || lon == null || lat < 6.5 || lat > 10.0 || lon < -83.5 || lon > -76.5) return;
           const v = Number.isFinite(e.sensor_valor_sin_format) ? e.sensor_valor_sin_format : num(e.sensor_valor);
           const unit = String(e.sensor_valor || "").replace(/^[-\d.,\s]+/, "").trim();
           const iso = paDate(e.sensor_fecha);
