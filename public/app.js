@@ -367,6 +367,7 @@
     flame: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .3 2 1.2 3 2 3 0-3-1-5.5.5-8z"/>',
     region: '<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14" stroke-dasharray="2 2"/>',
     plane: '<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4l2 1.5V20l-3.5-1L8.5 20v-1.5L10.5 17v-4l-7 2v-2l7-4z"/>',
+    quake: '<path d="M3 15c1.5 0 1.5-2 3-2s1.5 2 3 2 1.5-2 3-2 1.5 2 3 2 1.5-2 3-2"/><circle cx="12" cy="9" r="1.3"/><path d="M8.5 9a3.5 3.5 0 0 1 7 0" stroke-dasharray="1.6 1.6"/>',
   };
   const icon = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] || ""}</svg>`;
   // Fuentes: sigla, país y color de la ficha
@@ -378,6 +379,7 @@
     noaa: { name: "NOAA", cc: "", cls: "src-nasa", title: "NOAA GOES-Este vía NASA GIBS" },
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
     awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
+    usgs: { name: "USGS", cc: "", cls: "src-nasa", title: "United States Geological Survey: catálogo mundial de sismos" },
   };
   const chip = (k) => { const s = SOURCES[k]; return s ? `<span class="src ${s.cls}" title="${s.title}">${s.name}${s.cc ? `<i>${s.cc}</i>` : ""}</span>` : ""; };
 
@@ -414,7 +416,7 @@
           ],
         },
         { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos del país, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto, cada hora.", opacity: 1 },
-        { key: "redpa", tech: "Estaciones satelitales del IMHPA (occidente de Panamá y franja fronteriza). Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá y la frontera sur", desc: "Occidente de Panamá: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos. Informan la zona sur de Costa Rica.", opacity: 1 },
+        { key: "redpa", tech: "Estaciones satelitales del IMHPA, red nacional de Panamá. Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá", desc: "Red nacional del IMHPA: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos en todo Panamá.", opacity: 1 },
       ],
     },
     {
@@ -450,6 +452,14 @@
       icon: "alerta",
       layers: [
         { key: "avisos", tech: "Avisos en formato CAP (Common Alerting Protocol, estándar de la OMM) del IMN de Costa Rica y del IMHPA de Panamá, leídos de sus canales oficiales. Se descartan los vencidos, los de prueba y las cancelaciones. El polígono se dibuja solo cuando la fuente lo incluye en el aviso.", type: "ext", icon: "alerta", src: "imn", pane: "avisos", name: "Avisos vigentes (CR y Panamá)", desc: "Avisos oficiales por lluvias, tormentas, viento, oleaje y otros peligros. Color según severidad.", opacity: 1, noOpacity: true },
+      ],
+    },
+    {
+      title: "Otros riesgos",
+      icon: "quake",
+      more: true,
+      layers: [
+        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y alrededores: magnitud 2.0 o mayor, últimos 30 días. Costa Rica no publica un catálogo sísmico abierto en tiempo real (la RSN de la UCR solo tiene boletines mensuales y un catálogo histórico descargable); el USGS cubre el país con su red mundial. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+: ubicación, profundidad y magnitud.", opacity: 1 },
       ],
     },
     {

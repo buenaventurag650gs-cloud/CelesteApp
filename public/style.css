@@ -402,6 +402,8 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .aviso-nomapa { font-style: italic; }
 .aviso-vacio { color: #5c6b78; font-size: .82rem; margin: .4rem 0 0; }
 .aviso-zonas, .aviso-desc, .aviso-inst { margin: .45rem 0 0; font-size: .84rem; line-height: 1.35; }
+.viento-ico { background: none; border: none; pointer-events: none; }
+.viento-ico svg { display: block; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff); }
 .pop-est .leaflet-popup-content-wrapper { background: var(--card-solid); color: var(--ink); border-radius: 12px; }
 .pop-est .leaflet-popup-tip { background: var(--card-solid); }
 .pop-est .leaflet-popup-content { margin: 12px 14px; font: 13px/1.4 var(--font); }

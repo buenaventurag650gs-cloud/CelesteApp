@@ -1,7 +1,8 @@
 /* Red de estaciones: ubicación, área de influencia y valores que reporta cada estación.
    - IMN: las 153 estaciones automáticas publicadas (7 regiones climáticas). Las que comparten sitio
      (aeropuertos con varias pistas) se agrupan en un solo punto.
-   - IMHPA (Panamá): estaciones del occidente con lluvia de 24 horas.
+   - IMHPA (Panamá): red nacional de estaciones automáticas, con lluvia de 24 horas y las demás variables
+     que cada una publique (temperatura, viento, humedad, presión, radiación).
    Área de influencia: la zona más cercana a cada estación que a cualquier otra (polígonos de Thiessen),
    limitada a 25 km a la redonda. Se colorea con el valor que reporta la estación. */
 (function () {
@@ -33,6 +34,32 @@
   const varOf = (col) => VARS.find((d) => d.re.test(col)) || { k: col, label: col, unit: "", fmt: (v) => C.fmtNum1.format(v) };
   const DIRS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
   const cardinal = (d) => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+
+  // ---------- Flechas de viento (sobre estaciones IMN y aeropuertos) ----------
+  // Una flecha simple que apunta hacia donde sopla el viento (dirección del METAR/IMN + 180°,
+  // porque esa dirección se reporta como "de dónde viene"). Tamaño y color según la velocidad.
+  const WIND_BANDS = [
+    { max: 15, size: 14, w: 2.1, color: "#2c4a63" },
+    { max: 40, size: 18, w: 2.6, color: "#2c4a63" },
+    { max: 65, size: 22, w: 3, color: "#d9822b" },
+    { max: Infinity, size: 26, w: 3.4, color: "#c4452f" },
+  ];
+  const windBand = (v) => WIND_BANDS.find((b) => v <= b.max);
+  function windIcon(dirDeg, velKmh) {
+    const b = windBand(velKmh);
+    const s = b.size;
+    const rot = ((dirDeg + 180) % 360 + 360) % 360;
+    return L.divIcon({
+      className: "viento-ico",
+      html: `<svg width="${s}" height="${s}" viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path d="M12 2 L12 21 M12 2 L6.5 9 M12 2 L17.5 9" fill="none" stroke="${b.color}" stroke-width="${b.w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+      iconSize: [s, s], iconAnchor: [s / 2, s + 6],
+    });
+  }
+  // Se omite si no hay dirección definida (viento variable, "VRB") o si está casi en calma
+  function windMarker(lat, lon, dirDeg, velKmh, pane) {
+    if (!Number.isFinite(dirDeg) || !Number.isFinite(velKmh) || velKmh < 2) return null;
+    return L.marker([lat, lon], { pane, icon: windIcon(dirDeg, velKmh), interactive: false, keyboard: false });
+  }
 
   const RAIN = C.PAL.rain.colors;
   const MODES = {
@@ -186,11 +213,14 @@
   map.getPane("redpa").classList.add("capa-datos", "capa-red");
   map.createPane("redaero").style.zIndex = 459; // pocos puntos: van encima de las superficies
   map.getPane("redaero").classList.add("capa-datos", "capa-red");
+  map.createPane("redsismo").style.zIndex = 460;
+  map.getPane("redsismo").classList.add("capa-datos", "capa-red");
   map.createPane("referencia").style.zIndex = 458;
   map.getPane("referencia").style.pointerEvents = "none";
   const rendIMN = L.canvas({ pane: "redimn", padding: 0.3 }).addTo(map);
   const rendPA = L.canvas({ pane: "redpa", padding: 0.3 }).addTo(map);
   const rendAero = L.canvas({ pane: "redaero", padding: 0.3 }).addTo(map);
+  const rendSismo = L.canvas({ pane: "redsismo", padding: 0.3 }).addTo(map);
 
   // Etiquetas con el valor solo al acercarse
   const syncLabels = () => map.getContainer().classList.toggle("ver-etiquetas", map.getZoom() >= 10);
@@ -229,6 +259,17 @@
   function labelOf(v, mode) {
     if (v == null) return "–";
     return mode === "temp" ? `${C.fmtNum.format(v)}°` : C.fmtNum1.format(v);
+  }
+  // Viento más reciente de un sitio IMN (la primera estación del sitio que lo reporte)
+  function windOf(site) {
+    for (const m of site.members) {
+      const s = m.sum;
+      if (!s) continue;
+      const w = s.vals.find((v) => v.k === "wind");
+      const d = s.vals.find((v) => v.k === "dir");
+      if (w && d && Number.isFinite(w.v) && Number.isFinite(d.v)) return { vel: w.v, dir: d.v };
+    }
+    return null;
   }
 
   // ----- IMN -----
@@ -275,6 +316,8 @@
       m.bindPopup(() => popupIMN(site), { maxWidth: 320, className: "pop-est" });
       hoverLabel(m);
       m.addTo(g);
+      const w = windOf(site);
+      if (w) windMarker(site.lat, site.lon, w.dir, w.vel, "redimn")?.addTo(g);
     });
     imn.group = g.addTo(map);
   }
@@ -331,7 +374,7 @@
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
       extra.insertAdjacentHTML("afterbegin", `${modeButtons(imn.mode)}<div class="red-legend">${C.legendHTML(MODES[imn.mode].p)}</div><div class="red-sum"><p class="stamp">Cargando las 153 estaciones…</p></div>
-        <p class="layer-desc">Cada área es la zona más cercana a esa estación (hasta 25 km). Toca un punto para ver todo lo que reporta. Borde punteado: sin datos recientes.</p>`);
+        <p class="layer-desc">Cada área es la zona más cercana a esa estación (hasta 25 km). Toca un punto para ver todo lo que reporta. Borde punteado: sin datos recientes. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
       extra.addEventListener("click", (e) => {
         const b = e.target.closest("[data-rm]");
         if (!b) return;
@@ -525,6 +568,9 @@
       m.bindPopup(() => popupAero(a), { maxWidth: 320, className: "pop-est" });
       hoverLabel(m);
       m.addTo(g);
+      if (Number.isFinite(a.vdir) && Number.isFinite(a.vel)) {
+        windMarker(a.lat, a.lon, a.vdir, a.vel * KT, "redaero")?.addTo(g);
+      }
     });
     aero.group = g.addTo(map);
   }
@@ -535,7 +581,7 @@
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
       extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.temp.p)}</div><p class="stamp aero-stamp">Cargando aeropuertos…</p>
-        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión.</p>`);
+        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
     }
     if (!on) { if (aero.group) map.removeLayer(aero.group); return; }
     try {
@@ -616,4 +662,77 @@
   const ICON_IMN = `<span class="pop-ico">${(C.icon && C.icon("station")) || ""}</span>`;
   const ICON_PA = ICON_IMN;
   const ICON_AERO = `<span class="pop-ico">${(C.icon && C.icon("plane")) || ""}</span>`;
+
+  // ----- Sismos (USGS) -----
+  // Costa Rica no publica un catálogo sísmico abierto en vivo (la RSN de la UCR solo tiene boletines
+  // mensuales y un catálogo histórico); se usa el servicio del USGS, que cubre el país en tiempo real
+  // y es de dominio público. Últimos 30 días, magnitud 2.0 o mayor.
+  const sismo = { on: false, group: null, list: null };
+  const ICON_SISMO = `<span class="pop-ico">${(C.icon && C.icon("quake")) || ""}</span>`;
+
+  // Color por profundidad (convención usual en sismología): superficiales son el riesgo que más se siente
+  function colorProf(km) {
+    if (!Number.isFinite(km)) return "#8796a3";
+    if (km < 35) return "#c4452f";   // superficial
+    if (km < 70) return "#e08f3c";   // intermedia someras
+    if (km < 150) return "#d7c23a";  // intermedia
+    return "#3c6fb0";                // profunda
+  }
+  function radioMag(m) {
+    if (!Number.isFinite(m)) return 4;
+    return Math.max(3, Math.min(16, 2.2 * Math.pow(1.6, m - 2)));
+  }
+
+  function popupSismo(s) {
+    const old = Date.now() - s.hora;
+    return `<div class="pop">
+      <div class="pop-head">${ICON_SISMO}<div><b>M${C.fmtNum1.format(s.mag)}${s.tipoMag ? ` (${s.tipoMag})` : ""}</b><div class="pop-meta">${esc(s.lugar || "Costa Rica")}</div></div></div>
+      <div class="pop-time">${fmtTime(s.hora)} · hace ${C.ago(new Date(s.hora))}</div>
+      <table class="pop-vals">
+        <tr><td>Profundidad</td><td><b>${Number.isFinite(s.prof) ? C.fmtNum1.format(s.prof) : "–"}</b> km</td></tr>
+        <tr><td>Coordenadas</td><td><b>${s.lat.toFixed(3)}, ${s.lon.toFixed(3)}</b></td></tr>
+        ${s.sentido ? `<tr><td>Reportes "¿lo sintió?"</td><td><b>${s.sentido}</b></td></tr>` : ""}
+        ${s.tsunami ? `<tr><td colspan="2"><b>Con posible alerta de tsunami</b></td></tr>` : ""}
+      </table>
+      <div class="pop-foot">${s.revisado ? "Localización revisada" : "Localización automática, preliminar"}.<br>Fuente: USGS (catálogo mundial; Costa Rica no publica uno propio en vivo).${s.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Ver en el USGS</a>` : ""}</div>
+    </div>`;
+  }
+
+  function drawSismo() {
+    if (sismo.group) map.removeLayer(sismo.group);
+    if (!sismo.on || !sismo.list) return;
+    const g = L.layerGroup();
+    sismo.list.forEach((s) => {
+      if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return;
+      const m = L.circleMarker([s.lat, s.lon], {
+        pane: "redsismo", renderer: rendSismo, bubblingMouseEvents: false, radius: radioMag(s.mag),
+        fillColor: colorProf(s.prof), fillOpacity: 0.55, color: colorProf(s.prof), weight: 1.4,
+      });
+      m.bindTooltip(`M${C.fmtNum1.format(s.mag)}`, { direction: "top", offset: [0, -4], className: "est-lbl" });
+      m.bindPopup(() => popupSismo(s), { maxWidth: 320, className: "pop-est" });
+      m.addTo(g);
+    });
+    sismo.group = g.addTo(map);
+  }
+
+  C.ext.redsismo = async (on, box) => {
+    sismo.on = on;
+    const extra = $(".layer-extra", box);
+    if (on && !extra.dataset.ready) {
+      extra.dataset.ready = "1";
+      extra.insertAdjacentHTML("afterbegin", `<p class="stamp sismo-stamp">Cargando sismos…</p>
+        <p class="layer-desc">Sismos de los últimos 30 días, magnitud 2.0 o mayor, del catálogo del USGS. El color indica la profundidad (rojo: superficial, por debajo de 35 km; azul: profunda) y el tamaño, la magnitud. Toca un punto para ver el detalle.</p>`);
+    }
+    if (!on) { if (sismo.group) map.removeLayer(sismo.group); return; }
+    try {
+      const data = await fetch("/api/sismos").then((r) => r.json());
+      sismo.list = data.sismos || [];
+      drawSismo();
+      const d7 = sismo.list.filter((s) => Date.now() - s.hora < 7 * 86400000).length;
+      $(".sismo-stamp", box).textContent = `${sismo.list.length} sismos de magnitud 2.0+ en los últimos 30 días (${d7} en los últimos 7).`;
+    } catch (e) {
+      console.error("sismos", e);
+      $(".sismo-stamp", box).textContent = "No se pudieron cargar los sismos.";
+    }
+  };
 })();
