@@ -1,7 +1,8 @@
 /* Red de estaciones: ubicación, área de influencia y valores que reporta cada estación.
    - IMN: las 153 estaciones automáticas publicadas (7 regiones climáticas). Las que comparten sitio
      (aeropuertos con varias pistas) se agrupan en un solo punto.
-   - IMHPA (Panamá): estaciones del occidente con lluvia de 24 horas.
+   - IMHPA (Panamá): red nacional de estaciones automáticas, con lluvia de 24 horas y las demás variables
+     que cada una publique (temperatura, viento, humedad, presión, radiación).
    Área de influencia: la zona más cercana a cada estación que a cualquier otra (polígonos de Thiessen),
    limitada a 25 km a la redonda. Se colorea con el valor que reporta la estación. */
 (function () {
