@@ -358,6 +358,7 @@
     surface: '<path d="M3 17c3-4 5 2 9-2s6 0 9-3"/><path d="M3 12c3-4 5 2 9-2s6 0 9-3"/><path d="M12 21v-3M8 21v-1.5M16 21v-2"/>',
     satellite: '<rect x="9" y="9" width="6" height="6" rx="1" transform="rotate(45 12 12)"/><path d="M5.5 5.5l3 3M15.5 15.5l3 3"/><rect x="2.5" y="2.5" width="4" height="4" transform="rotate(45 4.5 4.5)"/><rect x="17.5" y="17.5" width="4" height="4" transform="rotate(45 19.5 19.5)"/><path d="M17 4a4 4 0 0 1 3 3"/>',
     cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z"/>',
+    alerta: '<path d="M12 3.8 2.8 19.4h18.4z"/><path d="M12 9.6v4.2"/><circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"/>',
     drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
     wave: '<path d="M3 9c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/><path d="M3 15c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/>',
     thermo: '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
@@ -412,7 +413,7 @@
             { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
           ],
         },
-        { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos del país, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto, cada hora.", opacity: 1 },
+        { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos de Costa Rica y Panamá, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto de Costa Rica y Panamá, cada hora.", opacity: 1 },
         { key: "redpa", tech: "Estaciones satelitales del IMHPA (occidente de Panamá y franja fronteriza). Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá y la frontera sur", desc: "Occidente de Panamá: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos. Informan la zona sur de Costa Rica.", opacity: 1 },
       ],
     },
@@ -442,6 +443,13 @@
         { key: "ndvi", tech: "VIIRS SNPP, índice de vegetación (NDVI) de 16 días a 500 m.", type: "field", icon: "leaf", src: "nasa", id: "VIIRS_SNPP_L3_NDVI_16Day", name: "Verdor de la vegetación", desc: "VIIRS, 16 días. Bajo en zonas secas o deforestadas.", opacity: 0.75, pal: "ndvi", srcWidth: 860, sigma: 1.4 },
         { key: "aod", tech: "MODIS MAIAC, espesor óptico de aerosoles a 550 nm, diario.", type: "field", icon: "dust", src: "nasa", id: "MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth", name: "Partículas en el aire", desc: "MODIS, diaria. Humo, polvo y contaminación.", opacity: 0.75, pal: "aod", srcWidth: 680, sigma: 2 },
         { key: "fires", tech: "VIIRS NOAA-20, anomalías térmicas de 375 m detectadas el día anterior.", type: "fires", icon: "flame", src: "nasa", name: "Focos de incendio", desc: "VIIRS, focos detectados ayer.", opacity: 1 },
+      ],
+    },
+    {
+      title: "Avisos oficiales",
+      icon: "alerta",
+      layers: [
+        { key: "avisos", tech: "Avisos en formato CAP (Common Alerting Protocol, estándar de la OMM) del IMN de Costa Rica y del IMHPA de Panamá, leídos de sus canales oficiales. Se descartan los vencidos, los de prueba y las cancelaciones. El polígono se dibuja solo cuando la fuente lo incluye en el aviso.", type: "ext", icon: "alerta", src: "imn", pane: "avisos", name: "Avisos vigentes (CR y Panamá)", desc: "Avisos oficiales por lluvias, tormentas, viento, oleaje y otros peligros. Color según severidad.", opacity: 1, noOpacity: true },
       ],
     },
     {

@@ -45,6 +45,7 @@ export default {
       if (url.pathname === "/api/estaciones/panama") return panamaStations(ctx);
       if (url.pathname === "/api/estaciones/panama/serie") return panamaSeries(url, ctx);
       if (url.pathname === "/api/estaciones/aeropuertos") return airports(ctx);
+      if (url.pathname === "/api/avisos") return avisos(ctx);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
     } catch (err) {
@@ -553,8 +554,9 @@ async function placeName(url, ctx) {
 // Aeropuertos (METAR): estado del tiempo cada hora
 async function airports(ctx) {
   // cr2: la forma del objeto cambió al agregar las demás variables del METAR; clave nueva para no servir la caché vieja
-  return cachedJSON("https://celeste.cache/metar/cr2", 600, ctx, async () => {
-    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=8,-86.2,11.3,-82.5&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" } });
+  return cachedJSON("https://celeste.cache/metar/ca1", 600, ctx, async () => {
+    // Área: de Costa Rica a Panamá (antes solo Costa Rica, lo que dejaba fuera Tocumen, David, Bocas…)
+    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=7,-86.2,11.3,-77&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" } });
     if (!r.ok) return { aeropuertos: [] };
     const j = await r.json();
     const latest = {};
@@ -574,6 +576,121 @@ async function airports(ctx) {
         crudo: m.rawOb,
       })),
     };
+  });
+}
+
+// ---------- Avisos oficiales (CAP) ----------
+// CAP (Common Alerting Protocol) es el formato estándar de la OMM para avisos oficiales.
+// Cada país publica un RSS; cada entrada del RSS enlaza al archivo XML del aviso completo.
+// Costa Rica (IMN) y Panamá (IMHPA) publican en el mismo servidor y con el mismo formato.
+const CAP_FUENTES = [
+  { pais: "Costa Rica", org: "IMN", url: "https://cap-sources.s3.amazonaws.com/cr-imn-es/rss.xml" },
+  { pais: "Panamá", org: "IMHPA", url: "https://cap-sources.s3.amazonaws.com/pa-imhpa-es/rss.xml" },
+];
+
+// Los avisos vienen en XML. El Worker no trae un lector de XML, así que se extrae con
+// expresiones regulares, tolerando prefijos de espacio de nombres (<cap:info> y <info> por igual).
+function xmlText(s) {
+  const codigo = (n) => (Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "");
+  return String(s || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    // Las tildes suelen venir escritas como &#233; o &#xe9;; sin esto se verían crudas en pantalla
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => codigo(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => codigo(Number(d)))
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&") // de último: si no, volvería a decodificar lo ya traducido
+    .trim();
+}
+function xmlOne(xml, name) {
+  const m = String(xml || "").match(new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, "i"));
+  return m ? xmlText(m[1]) : null;
+}
+function xmlMany(xml, name) {
+  const re = new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, "gi");
+  const out = [];
+  let m;
+  while ((m = re.exec(String(xml || "")))) out.push(m[1]);
+  return out;
+}
+// CAP escribe los polígonos como "lat,lon lat,lon …"; Leaflet los quiere como [[lat, lon], …]
+function capPolygon(s) {
+  const pts = String(s || "").trim().split(/\s+/).map((p) => p.split(",").map(Number))
+    .filter((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  return pts.length >= 3 ? pts.map((p) => [p[0], p[1]]) : null;
+}
+function capCircle(s) {
+  const [centro, radio] = String(s || "").trim().split(/\s+/);
+  const [lat, lon] = String(centro || "").split(",").map(Number);
+  const km = Number(radio);
+  return Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(km) ? [lat, lon, km] : null;
+}
+
+async function avisos(ctx) {
+  return cachedJSON("https://celeste.cache/avisos/v1", 300, ctx, async () => {
+    const cab = { "User-Agent": "CelesteApp/0.2 (visor climatico)" };
+    const listas = await Promise.all(CAP_FUENTES.map(async (f) => {
+      try {
+        const r = await fetch(f.url, { headers: cab });
+        if (!r.ok) return [];
+        const rss = await r.text();
+        // Cada <item> (RSS) o <entry> (Atom) enlaza al XML del aviso
+        const entradas = [...xmlMany(rss, "item"), ...xmlMany(rss, "entry")].slice(0, 15);
+        const enlaces = entradas.map((it) => {
+          const link = xmlOne(it, "link");
+          if (link && /^https?:/i.test(link)) return link;
+          const href = String(it).match(/<(?:[\w-]+:)?link[^>]*href=["']([^"']+)["']/i); // Atom
+          return href ? xmlText(href[1]) : null;
+        }).filter(Boolean);
+
+        const avisosFuente = await Promise.all(enlaces.map(async (href) => {
+          try {
+            const ra = await fetch(href, { headers: cab });
+            if (!ra.ok) return null;
+            const xml = await ra.text();
+            // Un aviso puede traer varios bloques <info> (idiomas); se toma el primero en español si lo hay
+            const infos = xmlMany(xml, "info");
+            const info = infos.find((i) => /^es/i.test(xmlOne(i, "language") || "es")) || infos[0];
+            if (!info) return null;
+            const estado = (xmlOne(xml, "status") || "").toLowerCase();
+            const tipo = (xmlOne(xml, "msgType") || "").toLowerCase();
+            // Se descartan ejercicios, pruebas y cancelaciones
+            if (estado && estado !== "actual") return null;
+            if (tipo === "cancel" || tipo === "ack") return null;
+
+            const zonas = xmlMany(info, "area").map((a) => ({
+              nombre: xmlOne(a, "areaDesc"),
+              poligonos: xmlMany(a, "polygon").map((p) => capPolygon(xmlText(p))).filter(Boolean),
+              circulos: xmlMany(a, "circle").map((c) => capCircle(xmlText(c))).filter(Boolean),
+            }));
+            return {
+              id: xmlOne(xml, "identifier"),
+              pais: f.pais, org: f.org,
+              evento: xmlOne(info, "event"),
+              severidad: xmlOne(info, "severity"),   // Extreme | Severe | Moderate | Minor | Unknown
+              urgencia: xmlOne(info, "urgency"),
+              certeza: xmlOne(info, "certainty"),
+              titulo: xmlOne(info, "headline"),
+              desc: xmlOne(info, "description"),
+              instruccion: xmlOne(info, "instruction"),
+              emitido: xmlOne(xml, "sent"),
+              desde: xmlOne(info, "onset") || xmlOne(info, "effective"),
+              hasta: xmlOne(info, "expires"),
+              web: xmlOne(info, "web"),
+              zonas,
+            };
+          } catch (e) { return null; }
+        }));
+        return avisosFuente.filter(Boolean);
+      } catch (e) { return []; }
+    }));
+
+    const ahora = Date.now();
+    const todos = listas.flat()
+      // Fuera los vencidos (el RSS mantiene avisos ya pasados hasta por dos semanas)
+      .filter((a) => { const t = a.hasta ? Date.parse(a.hasta) : NaN; return !Number.isFinite(t) || t >= ahora; })
+      .sort((a, b) => Date.parse(b.emitido || 0) - Date.parse(a.emitido || 0));
+    return { avisos: todos, fuentes: CAP_FUENTES.map((f) => ({ pais: f.pais, org: f.org })) };
   });
 }
 
