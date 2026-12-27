@@ -556,8 +556,9 @@ async function placeName(url, ctx) {
 // Aeropuertos (METAR): estado del tiempo cada hora
 async function airports(ctx) {
   // cr2: la forma del objeto cambió al agregar las demás variables del METAR; clave nueva para no servir la caché vieja
-  return cachedJSON("https://celeste.cache/metar/cr2", 600, ctx, async () => {
-    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=8,-86.2,11.3,-82.5&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" } });
+  return cachedJSON("https://celeste.cache/metar/ca1", 600, ctx, async () => {
+    // Área: de Costa Rica a Panamá (antes solo Costa Rica, lo que dejaba fuera Tocumen, David, Bocas…)
+    const r = await fetch("https://aviationweather.gov/api/data/metar?bbox=7,-86.2,11.3,-77&format=json&hours=3", { headers: { "User-Agent": "CelesteApp/0.2 (visor climatico)" } });
     if (!r.ok) return { aeropuertos: [] };
     const j = await r.json();
     const latest = {};

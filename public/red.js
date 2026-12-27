@@ -581,7 +581,7 @@
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
       extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.temp.p)}</div><p class="stamp aero-stamp">Cargando aeropuertos…</p>
-        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos del país, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
+        <p class="layer-desc">Observaciones aeronáuticas (METAR) de los aeropuertos de Costa Rica y Panamá, cada hora. Toca un punto para ver viento, ráfaga, punto de rocío, humedad, nubosidad, visibilidad y presión. La flecha sobre cada punto muestra hacia dónde sopla el viento; su tamaño y color crecen con la velocidad.</p>`);
     }
     if (!on) { if (aero.group) map.removeLayer(aero.group); return; }
     try {
