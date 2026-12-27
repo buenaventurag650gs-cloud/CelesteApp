@@ -392,6 +392,16 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .leaflet-tooltip.est-lbl::before { display: none; }
 .ver-etiquetas .leaflet-tooltip.est-lbl, .leaflet-tooltip.est-lbl.leaflet-tooltip-hover { display: block; }
 .reg-lbl span { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; font: 700 12px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; color: #2a3f52; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
+
+/* Avisos oficiales (CAP) */
+.aviso-lista { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .45rem; }
+.aviso-item { display: flex; gap: .5rem; align-items: flex-start; cursor: pointer; padding: .35rem .4rem; border-radius: 6px; font-size: .82rem; line-height: 1.3; }
+.aviso-item:hover { background: rgba(23, 50, 71, .07); }
+.aviso-punto { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; margin-top: .3rem; }
+.aviso-pais, .aviso-sub { color: #5c6b78; font-size: .76rem; }
+.aviso-nomapa { font-style: italic; }
+.aviso-vacio { color: #5c6b78; font-size: .82rem; margin: .4rem 0 0; }
+.aviso-zonas, .aviso-desc, .aviso-inst { margin: .45rem 0 0; font-size: .84rem; line-height: 1.35; }
 .viento-ico { background: none; border: none; pointer-events: none; }
 .viento-ico svg { display: block; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff); }
 .pop-est .leaflet-popup-content-wrapper { background: var(--card-solid); color: var(--ink); border-radius: 12px; }
