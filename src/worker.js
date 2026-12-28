@@ -694,6 +694,9 @@ async function avisos(ctx) {
       .filter((a) => { const t = a.hasta ? Date.parse(a.hasta) : NaN; return !Number.isFinite(t) || t >= ahora; })
       .sort((a, b) => Date.parse(b.emitido || 0) - Date.parse(a.emitido || 0));
     return { avisos: todos, fuentes: CAP_FUENTES.map((f) => ({ pais: f.pais, org: f.org })) };
+  });
+}
+
 // ---------- Sismos ----------
 
 // Servicio FDSN de eventos del USGS: catálogo mundial, dominio público, sin llave de acceso.
