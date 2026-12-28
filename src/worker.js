@@ -49,6 +49,8 @@ export default {
       if (url.pathname === "/api/estaciones/panama/ficha") return panamaFicha(url, ctx);
       if (url.pathname === "/api/estaciones/aeropuertos") return airports(ctx);
       if (url.pathname === "/api/avisos") return avisos(ctx);
+      if (url.pathname === "/api/energia/cr") return energiaCR(ctx);
+      if (url.pathname === "/api/energia/panama") return energiaPA(ctx);
       if (url.pathname === "/api/sismos") return sismos(ctx);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
@@ -708,6 +710,87 @@ async function airports(ctx) {
         crudo: m.rawOb,
       })),
     };
+  });
+}
+
+// ---------- Energía ----------
+// Costa Rica: Boletín Intra-Diario del CENCE (ICE). La página entrega los datos ya armados en
+// tablas HTML, así que se leen con expresiones regulares. Los identificadores de JSF cambian entre
+// versiones del sitio, por eso se busca por el contenido (el rótulo de cada fuente) y no por id.
+const CENCE_URL = "https://apps.grupoice.com/CenceWeb/CenceBoletinIntraDiario.jsf?init=true";
+const CENCE_FUENTES = ["Hídrico", "Solar", "Biomasa", "Térmico", "Geotérmico", "Eólico", "Intercambio"];
+// En el boletín los miles llevan coma y los decimales punto ("1,204.91").
+const numICE = (s) => {
+  const v = parseFloat(String(s || "").replace(/,/g, "").trim());
+  return Number.isFinite(v) ? v : null;
+};
+async function energiaCR(ctx) {
+  return cachedJSON("https://celeste.cache/energia/cr/v1", 900, ctx, async () => {
+    const r = await fetch(CENCE_URL, { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)", "Accept-Language": "es" } });
+    if (!r.ok) return { error: "El boletín del CENCE no respondió.", plantas: [], embalses: [] };
+    const h = await r.text();
+    const hora = (h.match(/Energía Horaria[^<]{0,80}/) || [""])[0].replace(/\s+/g, " ").trim() || null;
+    // Cada fuente es una tabla cuyo encabezado lleva aria-label con su nombre.
+    const cortes = CENCE_FUENTES.map((f) => ({ f, i: h.indexOf(`aria-label="${f}"`) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i);
+    const plantas = [];
+    const intercambio = [];
+    cortes.forEach((c, k) => {
+      const trozo = h.slice(c.i, k + 1 < cortes.length ? cortes[k + 1].i : h.length);
+      const re = /<tr data-ri="\d+"[^>]*>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*class="right"[^>]*>([^<]*)<\/td>/g;
+      let m;
+      while ((m = re.exec(trozo))) {
+        const nombre = m[1].replace(/\s+/g, " ").trim();
+        const mwh = numICE(m[2]);
+        if (!nombre || mwh == null) continue;
+        if (c.f === "Intercambio") intercambio.push({ nombre, mwh });
+        else plantas.push({ nombre, fuente: c.f, mwh });
+      }
+    });
+    // Embalses: la tabla de tres columnas (nombre, programado, real).
+    const embalses = [];
+    const iEmb = h.indexOf("Programado (msnm)");
+    if (iEmb >= 0) {
+      const trozo = h.slice(iEmb, iEmb + 20000);
+      const re = /<tr data-ri="\d+"[^>]*>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*>([^<]*)<\/td>\s*<\/tr>/g;
+      let m;
+      while ((m = re.exec(trozo))) {
+        const nombre = m[1].replace(/\s+/g, " ").trim();
+        if (!nombre) continue;
+        embalses.push({ nombre, programado: numICE(m[2]), real: numICE(m[3]) });
+      }
+    }
+    return {
+      hora, plantas, intercambio, embalses,
+      fuente: "CENCE (ICE), Boletín Intra-Diario. Datos del SCADA del DOCSE, no son medición comercial.",
+    };
+  });
+}
+
+// Panamá: niveles actuales de las centrales hidroeléctricas del IMHPA. La página son tarjetas de
+// texto, no una tabla, así que se quitan las etiquetas y se lee el texto resultante.
+async function energiaPA(ctx) {
+  return cachedJSON("https://celeste.cache/energia/pa/v1", 900, ctx, async () => {
+    const r = await fetch("https://www.imhpa.gob.pa/es/embalses", { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
+    if (!r.ok) return { error: "La página de embalses del IMHPA no respondió.", embalses: [] };
+    const h = await r.text();
+    const txt = h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+    const re = /([\d.,]+)\s*msnm\s+([^]{2,60}?)\s*Min\.\s*([\d.,]+)\s*msnm\s*Max\.\s*([\d.,]+)\s*msnm\s*Actual:\s*([\d.,]+)\s*msnm\s*Lectura:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}\s*[AP]M)/g;
+    const embalses = [];
+    let m;
+    while ((m = re.exec(txt))) {
+      const min = numICE(m[3]), max = numICE(m[4]), actual = numICE(m[5]);
+      if (min == null || max == null || actual == null || max <= min) continue;
+      embalses.push({
+        nombre: m[2].replace(/\s+/g, " ").trim(),
+        min, max, actual,
+        // Porcentaje DEL RANGO ÚTIL DE NIVEL, que no es lo mismo que porcentaje de volumen:
+        // un embalse no guarda el agua de forma pareja a lo alto. Puede salir negativo cuando
+        // el nivel está por debajo del mínimo de operación, y eso también vale la pena verlo.
+        pct: Math.round(((actual - min) / (max - min)) * 1000) / 10,
+        lectura: paDate(m[6].replace(/\s+/g, " ")),
+      });
+    }
+    return { embalses, fuente: "IMHPA (Ley 209 de 2021, uso con cita de la fuente)" };
   });
 }
 
