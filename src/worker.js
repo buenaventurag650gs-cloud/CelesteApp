@@ -292,9 +292,9 @@ function parseNum(s) {
 }
 
 // ---------- Modelo numérico para el índice CELESTE ----------
-// Rejilla de 0,3° sobre Costa Rica (≈ resolución de los modelos globales).
+// Rejilla de 0,3° sobre Costa Rica y Panamá (≈ resolución de los modelos globales).
 // Se consulta una vez por hora y se guarda para todos los visitantes.
-const MODEL_GRID = { lat0: 7.8, lat1: 11.4, lon0: -86.4, lon1: -82.2, step: 0.3 };
+const MODEL_GRID = { lat0: 7.0, lat1: 11.4, lon0: -86.4, lon1: -77.0, step: 0.3 };
 const MODEL_VARS = ["precipitation", "precipitation_probability", "cape", "wind_gusts_10m", "apparent_temperature", "cloud_cover"];
 
 async function modelGrid(ctx) {

@@ -380,10 +380,10 @@
     const lastObs = serie.steps.filter((st) => st.kind !== "pronostico").pop();
     let covLast = null;
     const steps = serie.steps.map((st) => {
-      const g = C.resample(st.grid, A.w, A.h, W, H);
+      const g = C.resampleBBox(st.grid, A.w, A.h, A.bbox, W, H, AREA.bbox);
       let cov = null;
       if (st.ws) {
-        const c = C.resample(st.ws, A.w, A.h, W, H);
+        const c = C.resampleBBox(st.ws, A.w, A.h, A.bbox, W, H, AREA.bbox);
         cov = new Uint8Array(N);
         for (let k = 0; k < N; k++) cov[k] = Math.round(255 * clamp((c[k] - A.MIN_W) / 0.5));
         if (st === lastObs) covLast = cov;
