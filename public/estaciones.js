@@ -1,6 +1,6 @@
-/* Lluvia medida en estaciones: IMN (lluvia por hora), IMHPA Panamá (24 h) y aeropuertos (METAR).
-   No se dibujan puntos: la información se traslada a superficies continuas con la misma paleta y
-   polígonos suavizados que el radar. Modo principal: serie horaria de −6 h a +6 h.
+/* Lluvia medida en estaciones de Costa Rica y Panamá: IMN (lluvia por hora), IMHPA (24 h) y
+   aeropuertos (METAR). No se dibujan puntos: la información se traslada a superficies continuas con
+   la misma paleta y polígonos suavizados que el radar. Modo principal: serie horaria de −6 h a +6 h.
    - Pasado: lluvia medida cada hora, interpolada (núcleo gaussiano de 10 km, alcance 28 km).
    - Futuro: lluvia del modelo numérico corregida con el sesgo local que muestran las estaciones en las
      últimas 3 horas; en las primeras 2 horas se mezcla con la persistencia de la última hora medida.
@@ -89,7 +89,8 @@
   C.stations = { load, accum };
 
   // ---------- Rejilla ----------
-  const AREA = C.extent(7.9, -86.25, 11.35, -82.45, 320); // ~1,3 km por celda
+  // Costa Rica y Panamá completo (antes solo llegaba hasta la franja fronteriza occidental).
+  const AREA = C.extent(7.0, -86.4, 11.4, -77.0, 800); // ~1,3 km por celda
   const W = AREA.w, H = AREA.h, N = W * H;
   const cellLat = new Float32Array(N), cellLng = new Float32Array(N);
   (function () {

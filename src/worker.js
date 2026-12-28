@@ -44,6 +44,9 @@ export default {
       if (url.pathname === "/api/imn/regiones") return imnRegions(ctx);
       if (url.pathname === "/api/estaciones/panama") return panamaStations(ctx);
       if (url.pathname === "/api/estaciones/panama/serie") return panamaSeries(url, ctx);
+      if (url.pathname === "/api/estaciones/panama/acumulado") return panamaAcum(url, ctx);
+      if (url.pathname === "/api/estaciones/panama/rios") return panamaRios(url, ctx);
+      if (url.pathname === "/api/estaciones/panama/ficha") return panamaFicha(url, ctx);
       if (url.pathname === "/api/estaciones/aeropuertos") return airports(ctx);
       if (url.pathname === "/api/avisos") return avisos(ctx);
       if (url.pathname === "/api/sismos") return sismos(ctx);
@@ -292,9 +295,9 @@ function parseNum(s) {
 }
 
 // ---------- Modelo numérico para el índice CELESTE ----------
-// Rejilla de 0,3° sobre Costa Rica (≈ resolución de los modelos globales).
+// Rejilla de 0,3° sobre Costa Rica y Panamá (≈ resolución de los modelos globales).
 // Se consulta una vez por hora y se guarda para todos los visitantes.
-const MODEL_GRID = { lat0: 7.8, lat1: 11.4, lon0: -86.4, lon1: -82.2, step: 0.3 };
+const MODEL_GRID = { lat0: 7.0, lat1: 11.4, lon0: -86.4, lon1: -77.0, step: 0.3 };
 const MODEL_VARS = ["precipitation", "precipitation_probability", "cape", "wind_gusts_10m", "apparent_temperature", "cloud_cover"];
 
 async function modelGrid(ctx) {
@@ -469,7 +472,7 @@ function paDate(s) {
   return `${m[3]}-${m[2]}-${m[1]}T${String(h).padStart(2, "0")}:${m[5]}:00-05:00`;
 }
 async function panamaStations(ctx) {
-  return cachedJSON("https://celeste.cache/panama/v3", 900, ctx, async () => {
+  return cachedJSON("https://celeste.cache/panama/v4", 900, ctx, async () => {
     const byId = new Map();
     const rios = [];
     await Promise.all(Object.entries(PA_SENSORS).map(async ([sensor, k]) => {
@@ -484,7 +487,7 @@ async function panamaStations(ctx) {
           const v = Number.isFinite(e.sensor_valor_sin_format) ? e.sensor_valor_sin_format : num(e.sensor_valor);
           const unit = String(e.sensor_valor || "").replace(/^[-\d.,\s]+/, "").trim();
           const iso = paDate(e.sensor_fecha);
-          if (k === "nivel") { rios.push([e.nombre, lat, lon, v, unit, iso]); return; }
+          if (k === "nivel") { rios.push([e.nombre, lat, lon, v, unit, iso, String(e.numero_estacion || "")]); return; }
           const id = e.numero_estacion || e.nombre;
           if (!byId.has(id)) byId.set(id, { id: String(e.numero_estacion || ""), n: e.nombre, lat, lon, v: {} });
           byId.get(id).v[k] = [v, iso, unit];
@@ -496,40 +499,166 @@ async function panamaStations(ctx) {
   });
 }
 
-// Panamá (IMHPA): serie de lluvia cada 15 min de cada estación → lluvia por hora de las últimas 25 horas.
+// Panamá (IMHPA): serie de un sensor de una estación. El servicio devuelve ~30 días de historia
+// (lluvia y nivel cada 15 min; temperatura, humedad y radiación cada hora).
 // IMHPA guarda la hora local de Panamá (UTC−5) como si fuera UTC: se corrige sumando 5 horas.
+async function paSerie(id, sensor, ctx) {
+  const r = await cachedJSON(`https://celeste.cache/panama/s2/${sensor}/${id}`, 900, ctx, async () => {
+    const up = await fetch(`https://www.imhpa.gob.pa/es/estaciones-satelitales-data?estacion=${encodeURIComponent(id)}&sensor=${encodeURIComponent(sensor)}&ajax=1`, { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
+    if (!up.ok) return { pts: [], unidad: "" };
+    const j = await up.json();
+    let d = j.datos;
+    if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = []; } }
+    if (!Array.isArray(d)) return { pts: [], unidad: "" };
+    const pts = d
+      .filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(Number(p[1])))
+      .map((p) => [p[0] + 5 * 3600000, Number(p[1])]);
+    return { pts, unidad: String(j.unidad_medida || ""), nombre: String(j.estacion || "") };
+  });
+  return r.clone().json();
+}
+
+// La lluvia del IMHPA no viene en milímetros sueltos: es un acumulado que crece mientras llueve y
+// vuelve a cero cuando escampa. Lo caído en cada paso es el incremento; cuando el contador se
+// reinicia, el valor nuevo ya es lluvia nueva. Sumar los valores en bruto multiplica el total.
+// Verificado contra la cifra de 24 h que publica el propio IMHPA: coincide estación por estación.
+function paLluviaPasos(pts) {
+  const out = [];
+  let prev = null;
+  for (const [t, v] of pts) {
+    let inc = 0;
+    if (prev != null) {
+      if (v > prev) inc = v - prev;
+      else if (v > 0 && v < prev) inc = v;
+    }
+    out.push([t, inc]);
+    prev = v;
+  }
+  return out;
+}
+
+const paIds = (url) => (url.searchParams.get("e") || "").split(",").filter((t) => /^\d{4,9}$/.test(t)).slice(0, 12);
+// Día local de Panamá (UTC−5) de una marca de tiempo ya corregida a UTC real.
+const paDia = (t) => Math.floor((t - 5 * 3600000) / 86400000);
+const paDiaISO = (k) => new Date(k * 86400000 + 5 * 3600000).toISOString().slice(0, 10);
+const red1 = (v) => Math.round(v * 10) / 10;
+
+// Lluvia por hora de las últimas 25 horas, para la superficie horaria y el índice.
 async function panamaSeries(url, ctx) {
-  const ids = (url.searchParams.get("e") || "").split(",").filter((t) => /^\d{4,9}$/.test(t)).slice(0, 12);
+  const ids = paIds(url);
   if (!ids.length) return json({ error: "Sin estaciones." }, 400);
   const out = {};
   await Promise.all(ids.map(async (id) => {
     try {
-      const r = await cachedJSON(`https://celeste.cache/panama/serie/${id}`, 900, ctx, async () => {
-        const up = await fetch(`https://www.imhpa.gob.pa/es/estaciones-satelitales-data?estacion=${id}&sensor=LLUVIA&ajax=1`, { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
-        if (!up.ok) return { filas: [] };
-        const j = await up.json();
-        let d = j.datos;
-        if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = []; } }
-        if (!Array.isArray(d)) return { filas: [] };
-        const pts = d.filter((p) => Array.isArray(p) && Number.isFinite(p[0])).map((p) => [p[0] + 5 * 3600000, Number(p[1]) || 0]);
-        if (!pts.length) return { filas: [] };
-        const last = pts[pts.length - 1][0];
-        const endH = Math.floor(last / 3600000) * 3600000; // última hora completa
-        const hours = new Map();
-        pts.forEach(([t, v]) => {
-          if (t <= endH - 25 * 3600000 || t > endH) return;
-          const h = Math.ceil(t / 3600000) * 3600000; // lluvia de la hora que termina en h
-          const o = hours.get(h) || { s: 0, n: 0 };
-          o.s += v; o.n++;
-          hours.set(h, o);
-        });
-        const filas = [...hours.entries()].filter(([, o]) => o.n >= 3).sort((a, b) => b[0] - a[0]).map(([h, o]) => [new Date(h).toISOString(), Math.round(o.s * 10) / 10]);
-        return { filas, ultimo: new Date(last).toISOString() };
+      const { pts } = await paSerie(id, "LLUVIA", ctx);
+      if (!pts.length) { out[id] = { filas: [] }; return; }
+      const last = pts[pts.length - 1][0];
+      const endH = Math.floor(last / 3600000) * 3600000; // última hora completa
+      const hours = new Map();
+      paLluviaPasos(pts).forEach(([t, v]) => {
+        if (t <= endH - 25 * 3600000 || t > endH) return;
+        const h = Math.ceil(t / 3600000) * 3600000; // lluvia de la hora que termina en h
+        const o = hours.get(h) || { s: 0, n: 0 };
+        o.s += v; o.n++;
+        hours.set(h, o);
       });
-      out[id] = await r.clone().json();
+      const filas = [...hours.entries()].filter(([, o]) => o.n >= 3).sort((a, b) => b[0] - a[0]).map(([h, o]) => [new Date(h).toISOString(), red1(o.s)]);
+      out[id] = { filas, ultimo: new Date(last).toISOString() };
     } catch (e) { out[id] = { filas: [] }; }
   }));
   return json({ estaciones: out }, 200, { "Cache-Control": "public, max-age=300" });
+}
+
+// Lluvia acumulada de los últimos 7, 15 y 30 días en cada estación.
+async function panamaAcum(url, ctx) {
+  const ids = paIds(url);
+  if (!ids.length) return json({ error: "Sin estaciones." }, 400);
+  const out = {};
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const { pts } = await paSerie(id, "LLUVIA", ctx);
+      if (!pts.length) { out[id] = null; return; }
+      const fin = pts[pts.length - 1][0];
+      const pasos = paLluviaPasos(pts);
+      const suma = (dias) => {
+        const desde = fin - dias * 86400000;
+        let s = 0;
+        for (const [t, v] of pasos) if (t > desde && t <= fin) s += v;
+        return red1(s);
+      };
+      out[id] = {
+        d7: suma(7), d15: suma(15), d30: suma(30),
+        hasta: new Date(fin).toISOString(),
+        // Cuántos días de historia hay de verdad: si son menos, el acumulado de 30 días queda corto.
+        historia: Math.round((fin - pts[0][0]) / 86400000),
+      };
+    } catch (e) { out[id] = null; }
+  }));
+  return json({ estaciones: out }, 200, { "Cache-Control": "public, max-age=900" });
+}
+
+// Nivel de ríos y embalses: valor actual, cuánto cambió y una miniserie de las últimas 48 horas.
+// Las unidades se mezclan (m de altura de agua en ríos, msnm en embalses), así que los valores no
+// son comparables entre estaciones; el cambio en metros sí lo es, y es lo que importa para crecidas.
+async function panamaRios(url, ctx) {
+  const ids = paIds(url);
+  if (!ids.length) return json({ error: "Sin estaciones." }, 400);
+  const out = {};
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const { pts, unidad } = await paSerie(id, "NIVEL", ctx);
+      if (!pts.length) { out[id] = null; return; }
+      const fin = pts[pts.length - 1];
+      const antes = (ms) => { let v = null; for (const p of pts) { if (p[0] <= fin[0] - ms) v = p[1]; else break; } return v; };
+      const v3 = antes(3 * 3600000), v24 = antes(24 * 3600000);
+      const ult = pts.filter((p) => p[0] > fin[0] - 24 * 3600000).map((p) => p[1]);
+      // Un punto por hora en las últimas 48 h, para dibujar la tendencia.
+      const serie = [];
+      const porHora = new Map();
+      pts.forEach(([t, v]) => { if (t > fin[0] - 48 * 3600000) porHora.set(Math.floor(t / 3600000), v); });
+      [...porHora.entries()].sort((a, b) => a[0] - b[0]).forEach(([h, v]) => serie.push([h * 3600000, Math.round(v * 100) / 100]));
+      out[id] = {
+        v: fin[1], t: new Date(fin[0]).toISOString(), unidad,
+        d3: v3 == null ? null : Math.round((fin[1] - v3) * 100) / 100,
+        d24: v24 == null ? null : Math.round((fin[1] - v24) * 100) / 100,
+        min24: ult.length ? Math.min(...ult) : null,
+        max24: ult.length ? Math.max(...ult) : null,
+        serie,
+      };
+    } catch (e) { out[id] = null; }
+  }));
+  return json({ estaciones: out }, 200, { "Cache-Control": "public, max-age=600" });
+}
+
+// Ficha de una estación: resumen día a día del último mes (lluvia, temperatura y humedad).
+async function panamaFicha(url, ctx) {
+  const id = (url.searchParams.get("e") || "").trim();
+  if (!/^\d{4,9}$/.test(id)) return json({ error: "Estación inválida." }, 400);
+  const [lluvia, temp, hr] = await Promise.all([
+    paSerie(id, "LLUVIA", ctx).catch(() => ({ pts: [] })),
+    paSerie(id, "TEMP_PROM", ctx).catch(() => ({ pts: [] })),
+    paSerie(id, "HR_PROM", ctx).catch(() => ({ pts: [] })),
+  ]);
+  const dias = new Map();
+  const slot = (k) => {
+    if (!dias.has(k)) dias.set(k, { d: paDiaISO(k), mm: null, tmin: null, tmax: null, hr: null, _hrS: 0, _hrN: 0 });
+    return dias.get(k);
+  };
+  paLluviaPasos(lluvia.pts || []).forEach(([t, v]) => { const o = slot(paDia(t)); o.mm = (o.mm || 0) + v; });
+  (temp.pts || []).forEach(([t, v]) => {
+    const o = slot(paDia(t));
+    o.tmin = o.tmin == null ? v : Math.min(o.tmin, v);
+    o.tmax = o.tmax == null ? v : Math.max(o.tmax, v);
+  });
+  (hr.pts || []).forEach(([t, v]) => { const o = slot(paDia(t)); o._hrS += v; o._hrN++; });
+  const filas = [...dias.entries()].sort((a, b) => a[0] - b[0]).map(([, o]) => ({
+    d: o.d,
+    mm: o.mm == null ? null : red1(o.mm),
+    tmin: o.tmin == null ? null : red1(o.tmin),
+    tmax: o.tmax == null ? null : red1(o.tmax),
+    hr: o._hrN ? Math.round(o._hrS / o._hrN) : null,
+  }));
+  return json({ estacion: lluvia.nombre || temp.nombre || "", dias: filas }, 200, { "Cache-Control": "public, max-age=1800" });
 }
 
 // Nombre del lugar (OpenStreetMap Nominatim, geocodificación inversa). Se guarda 30 días por punto

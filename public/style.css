@@ -450,6 +450,21 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .td-fuera { filter: grayscale(1) opacity(0.35); }
 .rio-ico span { display: inline-block; transform: translate(-50%, -50%); font: 700 10.5px/1 var(--font); padding: 3px 5px; border-radius: 6px; background: #1f6fb2; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); white-space: nowrap; }
 .rio-ico span::before { content: "≋ "; }
+/* Ríos según su tendencia: solo se destacan los que suben, que es lo que avisa de una crecida. */
+.rio-ico.rio-sube1 span { background: #d9822b; }
+.rio-ico.rio-sube2 span { background: #c4452f; box-shadow: 0 0 0 2px rgba(196,69,47,.25), 0 1px 3px rgba(0,0,0,.3); }
+.rio-ico.rio-baja span { background: #5c8aa8; }
+.rio-svg { display: block; width: 100%; height: auto; margin: .5rem 0 0; }
+
+/* Ficha de estación: el último mes */
+.pop-ficha { margin: .5rem 0 0; }
+.ficha-btn { font: 600 .8rem/1 var(--font); color: #173247; background: #eef3f7; border: 1px solid #cfdae3; border-radius: 6px; padding: .4rem .6rem; cursor: pointer; }
+.ficha-btn:hover { background: #e3ebf2; }
+.ficha-btn[disabled] { opacity: .6; cursor: default; }
+.ficha-tit { font: 700 .78rem/1 var(--font); color: #5c6b78; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 .25rem; }
+.ficha-svg { display: block; width: 100%; height: auto; }
+.ficha-eje { font: 500 7px/1 var(--font); fill: #7d8b99; }
+.ficha-pie { margin: .3rem 0 0; font-size: .78rem; line-height: 1.35; color: #5c6b78; }
 
 /* ---------- Pesos del índice ---------- */
 .w-title { margin: 12px 0 2px; font-weight: 700; font-size: 13px; }

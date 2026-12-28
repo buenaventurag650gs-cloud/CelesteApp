@@ -115,6 +115,36 @@
     return { w: bmp.width, h: bmp.height, px: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
   }
 
+  // Remuestreo entre dos rejillas que cubren extensiones geográficas distintas (p. ej. una cubre
+  // Costa Rica y Panamá, la otra solo Costa Rica): cada celda destino se ubica por coordenada real
+  // (metros Web Mercator) dentro del bbox de origen, no por simple proporción de índices.
+  function resampleBBox(src, sw, sh, sbbox, tw, th, tbbox) {
+    const [sx0, sy0, sx1, sy1] = sbbox, [tx0, ty0, tx1, ty1] = tbbox;
+    const out = new Float32Array(tw * th);
+    const add = (xx, yy, w, acc) => {
+      if (xx < 0 || yy < 0 || xx >= sw || yy >= sh || w <= 0) return;
+      const v = src[yy * sw + xx];
+      if (Number.isFinite(v)) { acc.a += v * w; acc.w += w; }
+    };
+    for (let y = 0; y < th; y++) {
+      const Y = ty1 - ((y + 0.5) / th) * (ty1 - ty0);
+      const sy = ((sy1 - Y) / (sy1 - sy0)) * sh - 0.5;
+      const y0 = Math.floor(sy), y1 = y0 + 1, fy = sy - y0;
+      for (let x = 0; x < tw; x++) {
+        const X = tx0 + ((x + 0.5) / tw) * (tx1 - tx0);
+        const sx = ((X - sx0) / (sx1 - sx0)) * sw - 0.5;
+        const x0 = Math.floor(sx), x1 = x0 + 1, fx = sx - x0;
+        const acc = { a: 0, w: 0 };
+        add(x0, y0, (1 - fx) * (1 - fy), acc);
+        add(x1, y0, fx * (1 - fy), acc);
+        add(x0, y1, (1 - fx) * fy, acc);
+        add(x1, y1, fx * fy, acc);
+        out[y * tw + x] = acc.w >= 0.3 ? acc.a / acc.w : NaN;
+      }
+    }
+    return out;
+  }
+
   // Remuestreo bilineal que respeta los huecos (NaN)
   function resample(src, sw, sh, tw, th) {
     if (sw === tw && sh === th) return src;
@@ -412,11 +442,17 @@
         {
           key: "redimn", tech: "153 estaciones automáticas del IMN: tablas horarias de lluvia, temperatura, viento, presión y radiación (datos preliminares, sin control de calidad). Área de influencia: polígonos de Thiessen limitados a 25 km. 46 ubicaciones son aproximadas (por nombre y cantón), porque el IMN no publica coordenadas.", type: "ext", icon: "station", src: "imn", idx: true, time: true, pane: "redimn", name: "Estaciones automáticas", desc: "Las 153 estaciones: ubicación, área de influencia y todo lo que reportan cada hora.", opacity: 1,
           children: [
-            { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
+            { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida, en Costa Rica y Panamá. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones de Costa Rica y Panamá, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
           ],
         },
         { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos de Costa Rica y Panamá, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto de Costa Rica y Panamá, cada hora.", opacity: 1 },
-        { key: "redpa", tech: "Estaciones satelitales del IMHPA, red nacional de Panamá. Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá", desc: "Red nacional del IMHPA: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos en todo Panamá.", opacity: 1 },
+        { key: "redpa", tech: "Estaciones satelitales del IMHPA, red nacional de Panamá. Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá", desc: "Red nacional del IMHPA: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos en todo Panamá.", opacity: 1,
+          children: [
+            { key: "acumpa7", tech: "Suma de la lluvia de los últimos 7 días en cada estación del IMHPA, calculada a partir de su historia de 30 días. El dato del IMHPA es un contador que crece mientras llueve y se reinicia al escampar, así que se suman los incrementos, no los valores en bruto.", type: "ext", icon: "drop", src: "imhpa", pane: "acumpa", name: "Lluvia de 7 días", desc: "Cuánta lluvia lleva cada estación de Panamá en la última semana.", opacity: 1, noOpacity: true },
+            { key: "acumpa15", tech: "Igual que la de 7 días, sumando los últimos 15.", type: "ext", icon: "drop", src: "imhpa", pane: "acumpa", name: "Lluvia de 15 días", desc: "Lo acumulado en las últimas dos semanas.", opacity: 1, noOpacity: true },
+            { key: "acumpa30", tech: "Igual que las anteriores, sumando los 30 días que guarda el IMHPA. Las estaciones con menos registro se dibujan punteadas porque su total queda corto.", type: "ext", icon: "drop", src: "imhpa", pane: "acumpa", name: "Lluvia de 30 días", desc: "Lo acumulado en el último mes: sirve para ver sequía o exceso de lluvia.", opacity: 1, noOpacity: true },
+          ],
+        },
       ],
     },
     {
@@ -1251,7 +1287,7 @@
 
   // ---------- Inicio ----------
   window.Celeste = {
-    map, $, PAL, ramp, steps, extent, merc, unmerc, resample, blur, polygons, legendHTML, bandColor,
+    map, $, PAL, ramp, steps, extent, merc, unmerc, resample, resampleBBox, blur, polygons, legendHTML, bandColor,
     readPixels, fmtHour, fmtDay, fmtNum, fmtNum1, fmtNum2, ago, icon, isToday, toast, openPoint, closePoint, wireTips,
     RADAR_AREA, radarRain, gibsGrid, gibsTimes: (key, hours) => gibsTimes(Object.assign({}, ALL.find((d) => d.key === key), hours ? { window: hours } : {})), time: window.CelesteTime, setOff, SOURCES, goesRain, locate, onLocation: (h) => locHooks.push(h), placeName, refreshPoint, pointHooks: [], ext: {},
   };

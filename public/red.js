@@ -423,9 +423,58 @@
     return `<div class="pop"><div class="pop-head">${ICON_PA}<div><b>${esc(s.n.replace(/\s*\([\d-]+\)$/, ""))}</b><div class="pop-meta">IMHPA · Panamá · <span class="st st-${s.fresh ? "al-dia" : "atrasada"}">${s.fresh ? "Al día" : "Sin datos recientes"}</span></div></div></div>
       <div class="pop-time">Dato de ${fmtTime(s.rows.length ? s.rows[0][0] : s.time)}</div>
       <table class="pop-vals">${rows}</table>
+      ${s.id ? `<div class="pop-ficha" data-est="${esc(s.id)}"></div>` : ""}
       <div class="pop-foot">Área de influencia: ${C.fmtNum.format(s.area)} km²${s.dCR != null && s.dCR < 40 ? ` · a ${C.fmtNum.format(s.dCR)} km de Costa Rica` : ""}<br>Fuente: IMHPA (Ley 209 de 2021).</div></div>`;
   }
-  const RIO_ICON = (lvl) => L.divIcon({ className: "rio-ico", html: `<span title="Nivel del río">${lvl}</span>`, iconSize: null });
+  // ----- Tendencia de los ríos -----
+  // El IMHPA guarda el nivel cada 15 min durante un mes. Lo que importa para una crecida no es el
+  // número (unos ríos se miden en metros de agua y los embalses en metros sobre el nivel del mar,
+  // así que no son comparables entre sí) sino cuánto cambió cada uno en las últimas horas.
+  const RIO_ESTADOS = [
+    { min: 0.5, cls: "rio-sube2", flecha: "▲", txt: "subiendo rápido" },
+    { min: 0.15, cls: "rio-sube1", flecha: "▲", txt: "subiendo" },
+    { min: -0.15, cls: "", flecha: "", txt: "estable" },
+    { min: -Infinity, cls: "rio-baja", flecha: "▼", txt: "bajando" },
+  ];
+  function rioEstado(d3, embalse) {
+    if (!Number.isFinite(d3)) return { cls: "", flecha: "", txt: null };
+    const e = RIO_ESTADOS.find((x) => d3 >= x.min) || RIO_ESTADOS[RIO_ESTADOS.length - 1];
+    // Que un embalse suba es su operación normal, no una crecida: se muestra sin alarma.
+    return embalse ? { cls: "", flecha: e.flecha, txt: e.txt } : e;
+  }
+  const cm = (m) => `${m > 0 ? "+" : ""}${C.fmtNum.format(Math.round(m * 100))} cm`;
+  async function cargarRios(box) {
+    const ids = (pa.rios || []).map((r) => r[6]).filter((id) => /^\d{4,9}$/.test(id || ""));
+    if (!ids.length) return;
+    const lotes = [];
+    for (let i = 0; i < ids.length; i += 12) lotes.push(ids.slice(i, i + 12)); // límite de subconsultas
+    const partes = await Promise.all(lotes.map((c) =>
+      fetch(`/api/estaciones/panama/rios?e=${c.join(",")}`).then((r) => r.json()).catch(() => ({ estaciones: {} }))));
+    const info = new Map();
+    partes.forEach((p) => Object.entries(p.estaciones || {}).forEach(([id, d]) => { if (d) info.set(id, d); }));
+    if (!info.size) return;
+    pa.rioInfo = info;
+    drawPA();
+    const subiendo = [...info.entries()].filter(([id, d]) => {
+      const fila = (pa.rios || []).find((r) => r[6] === id);
+      return fila && !/msnm/i.test(fila[4] || "") && Number.isFinite(d.d3) && d.d3 >= 0.15;
+    }).length;
+    const st = $(".pa-rios", box);
+    if (st) st.textContent = subiendo ? `${subiendo} ${subiendo === 1 ? "río está subiendo" : "ríos están subiendo"} en las últimas 3 horas.` : "Ningún río está subiendo ahora mismo.";
+  }
+  // Dibujo de la tendencia dentro del globo: el nivel de las últimas 48 horas.
+  function chispa(serie) {
+    if (!Array.isArray(serie) || serie.length < 4) return "";
+    const W = 260, H = 48, pb = 4;
+    const vs = serie.map((p) => p[1]);
+    const lo = Math.min(...vs), hi = Math.max(...vs), rango = Math.max(0.02, hi - lo);
+    const pts = serie.map((p, i) => `${(i / (serie.length - 1) * (W - 2) + 1).toFixed(1)},${(pb + (H - 2 * pb) * (1 - (p[1] - lo) / rango)).toFixed(1)}`);
+    return `<svg class="rio-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Nivel de las últimas 48 horas">
+      <polyline points="${pts.join(" ")}" fill="none" stroke="#2f7fbf" stroke-width="1.6" stroke-linejoin="round"/>
+      <text x="1" y="${H - 1}" class="ficha-eje">hace 48 h</text><text x="${W - 1}" y="${H - 1}" class="ficha-eje" text-anchor="end">ahora</text>
+    </svg>`;
+  }
+  const RIO_ICON = (lvl, cls) => L.divIcon({ className: `rio-ico${cls ? " " + cls : ""}`, html: `<span title="Nivel del río">${lvl}</span>`, iconSize: null });
   function drawPA() {
     if (pa.group) map.removeLayer(pa.group);
     if (!pa.on || !pa.sites) return;
@@ -445,15 +494,24 @@
       m.bindPopup(() => popupPA(s), { maxWidth: 320, className: "pop-est" });
       m.addTo(g);
     });
-    // Niveles de ríos y embalses
-    (pa.rios || []).forEach(([n, lat, lon, v, unit, iso]) => {
+    // Niveles de ríos y embalses, con la tendencia de las últimas horas cuando ya se cargó
+    (pa.rios || []).forEach(([n, lat, lon, v, unit, iso, id]) => {
       const embalse = /msnm/i.test(unit || "");
+      const info = pa.rioInfo ? pa.rioInfo.get(id) : null;
+      const est = rioEstado(info ? info.d3 : null, embalse);
       const txt = v == null ? "–" : `${C.fmtNum1.format(v)} ${embalse ? "msnm" : "m"}`;
-      L.marker([lat, lon], { pane: "redpa", icon: RIO_ICON(txt), bubblingMouseEvents: false })
+      const filas = [`<tr><td>${embalse ? "Nivel del embalse" : "Nivel del río"}</td><td><b>${txt}</b></td></tr>`];
+      if (info) {
+        if (Number.isFinite(info.d3)) filas.push(`<tr><td>Cambio en 3 h</td><td><b>${cm(info.d3)}</b>${est.txt ? ` · ${est.txt}` : ""}</td></tr>`);
+        if (Number.isFinite(info.d24)) filas.push(`<tr><td>Cambio en 24 h</td><td>${cm(info.d24)}</td></tr>`);
+        if (Number.isFinite(info.min24) && Number.isFinite(info.max24)) filas.push(`<tr><td>Mínimo y máximo de 24 h</td><td>${C.fmtNum2.format(info.min24)} – ${C.fmtNum2.format(info.max24)}</td></tr>`);
+      }
+      L.marker([lat, lon], { pane: "redpa", icon: RIO_ICON(`${txt}${est.flecha ? " " + est.flecha : ""}`, est.cls), bubblingMouseEvents: false })
         .bindPopup(`<div class="pop"><div class="pop-head"><span class="pop-ico">${C.icon("wave")}</span><div><b>${esc(n.replace(/\s*\([\d-]+\)$/, ""))}</b><div class="pop-meta">IMHPA · ${embalse ? "nivel de embalse" : "nivel del río"}</div></div></div>
           <div class="pop-time">Dato de ${fmtTime(iso ? Date.parse(iso) : null)}</div>
-          <table class="pop-vals"><tr><td>${embalse ? "Nivel del embalse" : "Nivel del río"}</td><td><b>${txt}</b></td></tr></table>
-          <div class="pop-foot">Fuente: IMHPA (Ley 209 de 2021).</div></div>`, { maxWidth: 300, className: "pop-est" })
+          <table class="pop-vals">${filas.join("")}</table>
+          ${info ? chispa(info.serie) : ""}
+          <div class="pop-foot">${embalse ? "En embalses el nivel sube y baja por operación, no solo por lluvia. " : ""}Fuente: IMHPA (Ley 209 de 2021).</div></div>`, { maxWidth: 300, className: "pop-est" })
         .addTo(g);
     });
     pa.group = g.addTo(map);
@@ -472,8 +530,8 @@
     const extra = $(".layer-extra", box);
     if (on && !extra.dataset.ready) {
       extra.dataset.ready = "1";
-      extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.rain24.p)}</div><p class="stamp pa-stamp">Cargando estaciones de Panamá…</p>
-        <p class="layer-desc">Áreas coloreadas con la lluvia de 24 horas. Toca una estación para ver todas sus variables; los rótulos azules son niveles de ríos y embalses. Su lluvia por hora entra en la superficie horaria y en el índice.</p>`);
+      extra.insertAdjacentHTML("afterbegin", `<div class="red-legend">${C.legendHTML(MODES.rain24.p)}</div><p class="stamp pa-stamp">Cargando estaciones de Panamá…</p><p class="stamp pa-rios">Leyendo el nivel de los ríos…</p>
+        <p class="layer-desc">Áreas coloreadas con la lluvia de 24 horas. Toca una estación para ver todas sus variables y su último mes; los rótulos azules son niveles de ríos y embalses, con una flecha si suben o bajan. Su lluvia por hora entra en la superficie horaria y en el índice.</p>`);
     }
     if (!on) { if (pa.group) map.removeLayer(pa.group); C.time.unregister("redpa"); pa.t = null; return; }
     try {
@@ -486,6 +544,7 @@
       drawPA();
       const nf = pa.sites.filter((s) => s.fresh).length, nh = pa.sites.filter((s) => s.rows.length).length, nb = pa.sites.filter((s) => s.dCR < 40).length;
       $(".pa-stamp", box).textContent = `${pa.sites.length} estaciones (${nb} a menos de 40 km de Costa Rica), ${nf} al día, ${nh} con lluvia por hora, y ${pa.rios.length} niveles de ríos y embalses.`;
+      cargarRios(box).catch(() => { const st = $(".pa-rios", box); if (st) st.textContent = "No se pudo leer la tendencia de los ríos."; });
       const times = hoursOf(pa.sites);
       if (times.length) {
         const latest = Math.max(...times);
