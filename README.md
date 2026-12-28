@@ -3,8 +3,9 @@
 Visor climático de Costa Rica: radar de lluvia (COCESNA), satélite GOES, lluvia estimada (IMERG),
 mar, suelo, vegetación, partículas e incendios (NASA GIBS), estaciones automáticas (IMN e IMHPA),
 observaciones de aeropuertos de Costa Rica y Panamá (METAR del Aviation Weather Center de la NOAA),
-avisos oficiales vigentes en formato CAP (IMN de Costa Rica e IMHPA de Panamá), y pronóstico y clima
-histórico de cualquier punto (Open-Meteo / ERA5).
+avisos oficiales vigentes en formato CAP (IMN de Costa Rica e IMHPA de Panamá), nivel y tendencia de
+los ríos de Panamá, lluvia acumulada de 7 a 30 días, y pronóstico y clima histórico de cualquier
+punto (Open-Meteo / ERA5).
 
 ## Dirección
 `https://celeste.planoexactocr.com` (dominio personalizado del Worker; configurado en `wrangler.jsonc`).
