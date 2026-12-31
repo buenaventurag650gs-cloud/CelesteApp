@@ -389,6 +389,7 @@
     satellite: '<rect x="9" y="9" width="6" height="6" rx="1" transform="rotate(45 12 12)"/><path d="M5.5 5.5l3 3M15.5 15.5l3 3"/><rect x="2.5" y="2.5" width="4" height="4" transform="rotate(45 4.5 4.5)"/><rect x="17.5" y="17.5" width="4" height="4" transform="rotate(45 19.5 19.5)"/><path d="M17 4a4 4 0 0 1 3 3"/>',
     cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z"/>',
     alerta: '<path d="M12 3.8 2.8 19.4h18.4z"/><path d="M12 9.6v4.2"/><circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"/>',
+    rayo: '<path d="M13 2.5 5.5 13.5h5L10 21.5l7.5-11h-5z"/>',
     drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
     wave: '<path d="M3 9c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/><path d="M3 15c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/>',
     thermo: '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
@@ -410,6 +411,7 @@
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
     awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
     usgs: { name: "USGS", cc: "", cls: "src-nasa", title: "United States Geological Survey: catálogo mundial de sismos" },
+    cence: { name: "CENCE", cc: "CR", cls: "src-cr", title: "Centro Nacional de Control de Energía (ICE): Boletín Intra-Diario del sistema eléctrico" },
   };
   const chip = (k) => { const s = SOURCES[k]; return s ? `<span class="src ${s.cls}" title="${s.title}">${s.name}${s.cc ? `<i>${s.cc}</i>` : ""}</span>` : ""; };
 
@@ -488,6 +490,14 @@
       icon: "alerta",
       layers: [
         { key: "avisos", tech: "Avisos en formato CAP (Common Alerting Protocol, estándar de la OMM) del IMN de Costa Rica y del IMHPA de Panamá, leídos de sus canales oficiales. Se descartan los vencidos, los de prueba y las cancelaciones. El polígono se dibuja solo cuando la fuente lo incluye en el aviso.", type: "ext", icon: "alerta", src: "imn", pane: "avisos", name: "Avisos vigentes (CR y Panamá)", desc: "Avisos oficiales por lluvias, tormentas, viento, oleaje y otros peligros. Color según severidad.", opacity: 1, noOpacity: true },
+      ],
+    },
+    {
+      title: "Energía",
+      icon: "rayo",
+      layers: [
+        { key: "plantas", tech: "Boletín Intra-Diario del CENCE (ICE): generación de cada planta en la última hora publicada, leída del SCADA del DOCSE cada 15 minutos (no es medición comercial). El tamaño del punto crece con los MWh. Las ubicaciones vienen de OpenStreetMap y marcan la central, no siempre la presa; las plantas sin ubicación confirmada y los agregados (Distribuidoras, Privada, BOT) se listan en el panel en vez de dibujarse.", type: "ext", icon: "rayo", src: "cence", pane: "energia", name: "Plantas generando ahora", desc: "Qué está produciendo cada planta de Costa Rica en esta hora, y de qué está hecha la electricidad.", opacity: 1, noOpacity: true },
+        { key: "embalses", tech: "Panamá: niveles de las centrales hidroeléctricas del IMHPA, que publica el mínimo y el máximo de operación de cada una, así que se puede calcular qué parte del rango útil lleva (no es porcentaje de volumen). Costa Rica: niveles de Arenal, Cachí, Pirrís y Reventazón del boletín del CENCE, que no publica mínimo ni máximo. Ubicaciones de OpenStreetMap.", type: "ext", icon: "wave", src: "imhpa", pane: "energia", name: "Embalses de CR y Panamá", desc: "Qué tan llenos están los embalses que mueven la electricidad de la región.", opacity: 1, noOpacity: true },
       ],
     },
     {
