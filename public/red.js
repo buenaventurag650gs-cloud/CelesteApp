@@ -286,7 +286,7 @@
       if (!m.t) return `${head}<p class="pop-note">El IMN no publica la tabla de esta estación.</p>`;
       if (!s) return `${head}<p class="pop-note">La tabla no trae datos ahora.</p>`;
       const old = Date.now() - s.t > 2.5 * H1;
-      let h = `${head}<div class="pop-time${old ? " viejo" : ""}">Dato de ${fmtTime(s.t)}${old ? ` · hace ${C.ago(new Date(s.t))}` : ""}</div><table class="pop-vals">`;
+      let h = `${head}<div class="pop-time${old ? " viejo" : ""}">Dato de ${fmtTime(s.t)}${old ? ` · ${C.ago(new Date(s.t))}` : ""}</div><table class="pop-vals">`;
       if (s.rain1 != null) h += `<tr><td>Lluvia última hora / 6 h / 24 h</td><td><b>${C.fmtNum1.format(s.rain1)}</b> / ${s.rain6 != null ? C.fmtNum1.format(s.rain6) : "–"} / ${s.rain24 != null ? C.fmtNum1.format(s.rain24) : "–"} mm</td></tr>`;
       s.vals.filter((v) => v.k !== "rain").forEach((v) => { h += `<tr><td>${v.label}</td><td><b>${v.fmt(v.v)}</b>${v.unit ? ` ${v.unit}` : ""}</td></tr>`; });
       return h + "</table>";
@@ -609,7 +609,7 @@
     if (Number.isFinite(a.qnh)) h += `<tr><td>Presión al nivel del mar (QNH)</td><td><b>${C.fmtNum1.format(a.qnh)}</b> hPa</td></tr>`;
     return `<div class="pop">
       <div class="pop-head">${ICON_AERO}<div><b>${esc(a.nombre || a.id)}</b><div class="pop-meta">${esc(a.id)} · METAR · <span class="st st-${old ? "atrasada" : "al-dia"}">${old ? "Sin datos recientes" : "Al día"}</span></div></div></div>
-      <div class="pop-time${old ? " viejo" : ""}">Dato de ${fmtTime(t)}${old && t ? ` · hace ${C.ago(new Date(t))}` : ""}</div>
+      <div class="pop-time${old ? " viejo" : ""}">Dato de ${fmtTime(t)}${old && t ? ` · ${C.ago(new Date(t))}` : ""}</div>
       <table class="pop-vals">${h}</table>
       <div class="pop-foot">${Number.isFinite(a.alt) ? `Elevación: ${C.fmtNum.format(a.alt)} m · ` : ""}Observación aeronáutica cada hora.<br>Fuente: Aviation Weather Center (NOAA). Reporte: <code>${esc(a.crudo || "")}</code></div>
     </div>`;
@@ -750,7 +750,7 @@
     const old = Date.now() - s.hora;
     return `<div class="pop">
       <div class="pop-head">${ICON_SISMO}<div><b>M${C.fmtNum1.format(s.mag)}${s.tipoMag ? ` (${s.tipoMag})` : ""}</b><div class="pop-meta">${esc(s.lugar || "Costa Rica")}</div></div></div>
-      <div class="pop-time">${fmtTime(s.hora)} · hace ${C.ago(new Date(s.hora))}</div>
+      <div class="pop-time">${fmtTime(s.hora)} · ${C.ago(new Date(s.hora))}</div>
       <table class="pop-vals">
         <tr><td>Profundidad</td><td><b>${Number.isFinite(s.prof) ? C.fmtNum1.format(s.prof) : "–"}</b> km</td></tr>
         <tr><td>Coordenadas</td><td><b>${s.lat.toFixed(3)}, ${s.lon.toFixed(3)}</b></td></tr>
@@ -822,7 +822,7 @@
   function popupIncendio(f) {
     return `<div class="pop">
       <div class="pop-head">${ICON_INCENDIO}<div><b>Foco de calor</b><div class="pop-meta">Confianza ${f.confianza || "–"}</div></div></div>
-      <div class="pop-time">${f.hora ? `${fmtTime(f.hora)} · hace ${C.ago(new Date(f.hora))}` : "Hora no disponible"}</div>
+      <div class="pop-time">${f.hora ? `${fmtTime(f.hora)} · ${C.ago(new Date(f.hora))}` : "Hora no disponible"}</div>
       <table class="pop-vals">
         <tr><td>Potencia radiativa (FRP)</td><td><b>${Number.isFinite(f.frp) ? C.fmtNum1.format(f.frp) : "–"}</b> MW</td></tr>
         <tr><td>Coordenadas</td><td><b>${f.lat.toFixed(3)}, ${f.lon.toFixed(3)}</b></td></tr>
