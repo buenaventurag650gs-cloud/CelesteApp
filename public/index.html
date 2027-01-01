@@ -41,6 +41,10 @@
         <span class="idx-cta-dot" aria-hidden="true"></span>
         <span><b>Índice CELESTE</b><br><span class="idx-cta-sub">Un solo mapa: 6 horas atrás y 6 adelante</span></span>
       </button>
+      <button id="btnEnergia" class="idx-cta ene-cta" type="button" data-energia-btn aria-pressed="false">
+        <span class="idx-cta-dot ene-cta-dot" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M13 2.5 5.5 13.5h5L10 21.5l7.5-11h-5z"/></svg></span>
+        <span><b>Energía</b><br><span class="idx-cta-sub">Qué genera cada planta, ahora mismo</span></span>
+      </button>
     </div>
 
     <div class="panel-body">
@@ -57,6 +61,27 @@
         <details class="about metodo-box">
           <summary>Metodología</summary>
           <div id="idxMetodo"></div>
+        </details>
+      </section>
+      <section id="enePanel" class="ene-panel" hidden>
+        <p class="idx-lead">Lo que está generando cada planta de Costa Rica en esta hora, y qué tan llenos están los embalses que mueven la electricidad de la región. Toca una planta o un embalse para ubicarlo en el mapa.</p>
+        <p class="stamp" id="eneStatus"></p>
+        <div class="ene-block">
+          <h3>Generando ahora <span class="ene-total" id="eneTotal"></span></h3>
+          <div class="ene-chips" id="eneChips"></div>
+          <div id="eneSortPlantas"></div>
+          <ul class="ene-lista ene-click" id="eneListaPlantas"></ul>
+          <div id="eneNotasPlantas"></div>
+        </div>
+        <div class="ene-block">
+          <h3>Embalses</h3>
+          <div id="eneSortEmbalses"></div>
+          <ul class="ene-lista ene-click" id="eneListaEmbalses"></ul>
+          <div id="eneNotasEmbalses"></div>
+        </div>
+        <details class="about">
+          <summary>Fuentes y avisos de Energía</summary>
+          <p>Costa Rica: Boletín Intra-Diario del CENCE (ICE), generación por planta y nivel de los embalses de Arenal, Cachí, Pirrís y Reventazón. Panamá: niveles de las 15 centrales hidroeléctricas del IMHPA, con su mínimo y máximo de operación. Las ubicaciones de plantas y embalses vienen de OpenStreetMap, no de esas fuentes: marcan la central y pueden no coincidir exactamente con la presa.</p>
         </details>
       </section>
       <p class="hint">Fuentes oficiales y, con sangría, sus mapas derivados. Toca <span class="info-dot">i</span> para la explicación técnica de cada capa.</p>

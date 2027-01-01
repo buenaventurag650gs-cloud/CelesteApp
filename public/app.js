@@ -493,14 +493,6 @@
       ],
     },
     {
-      title: "Energía",
-      icon: "rayo",
-      layers: [
-        { key: "plantas", tech: "Boletín Intra-Diario del CENCE (ICE): generación de cada planta en la última hora publicada, leída del SCADA del DOCSE cada 15 minutos (no es medición comercial). El tamaño del punto crece con los MWh. Las ubicaciones vienen de OpenStreetMap y marcan la central, no siempre la presa; las plantas sin ubicación confirmada y los agregados (Distribuidoras, Privada, BOT) se listan en el panel en vez de dibujarse.", type: "ext", icon: "rayo", src: "cence", pane: "energia", name: "Plantas generando ahora", desc: "Qué está produciendo cada planta de Costa Rica en esta hora, y de qué está hecha la electricidad.", opacity: 1, noOpacity: true },
-        { key: "embalses", tech: "Panamá: niveles de las centrales hidroeléctricas del IMHPA, que publica el mínimo y el máximo de operación de cada una, así que se puede calcular qué parte del rango útil lleva (no es porcentaje de volumen). Costa Rica: niveles de Arenal, Cachí, Pirrís y Reventazón del boletín del CENCE, que no publica mínimo ni máximo. Ubicaciones de OpenStreetMap.", type: "ext", icon: "wave", src: "imhpa", pane: "energia", name: "Embalses de CR y Panamá", desc: "Qué tan llenos están los embalses que mueven la electricidad de la región.", opacity: 1, noOpacity: true },
-      ],
-    },
-    {
       title: "Otros riesgos",
       icon: "quake",
       more: true,
