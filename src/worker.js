@@ -766,31 +766,113 @@ async function energiaCR(ctx) {
   });
 }
 
-// Panamá: niveles actuales de las centrales hidroeléctricas del IMHPA. La página son tarjetas de
-// texto, no una tabla, así que se quitan las etiquetas y se lee el texto resultante.
-async function energiaPA(ctx) {
-  return cachedJSON("https://celeste.cache/energia/pa/v1", 900, ctx, async () => {
-    const r = await fetch("https://www.imhpa.gob.pa/es/embalses", { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
-    if (!r.ok) return { error: "La página de embalses del IMHPA no respondió.", embalses: [] };
+// ---------- Panamá: SITR del Centro Nacional de Despacho (ETESA) ----------
+// El SITR es el sitio público de tiempo real del operador del sistema eléctrico panameño.
+// Publica dos JSON abiertos, así que no hay que raspar HTML para los datos vivos:
+//   sin.json → estado del sistema, curva de 24 h minuto a minuto y niveles de 38 embalses
+//   gen.json → mezcla por fuente y los MW de cada una de las ~271 unidades generadoras
+// Lo único que sí hay que leer del HTML es a qué tipo pertenece cada unidad (el JSON no lo dice):
+// la página las agrupa en secciones, así que se mira en qué sección cae cada nombre.
+const SITR = {
+  sin: "https://sitr.cnd.com.pa/m/pub/data/sin.json",
+  gen: "https://sitr.cnd.com.pa/m/pub/data/gen.json",
+  html: "https://sitr.cnd.com.pa/m/pub/gen.html",
+};
+const SITR_SECCIONES = [["Hidroeléctricas", "Hídrica"], ["Térmicas", "Térmica"], ["Solares", "Solar"], ["Eólicas", "Eólica"], ["Biogas", "Biogás"]];
+
+// Tipo de cada unidad. Cambia solo cuando entra una planta nueva, así que se guarda 6 horas.
+async function sitrTipos(ctx) {
+  return cachedJSON("https://celeste.cache/energia/pa/tipos/v2", 21600, ctx, async () => {
+    const r = await fetch(SITR.html, { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
+    if (!r.ok) return {};
     const h = await r.text();
-    const txt = h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
-    const re = /([\d.,]+)\s*msnm\s+([^]{2,60}?)\s*Min\.\s*([\d.,]+)\s*msnm\s*Max\.\s*([\d.,]+)\s*msnm\s*Actual:\s*([\d.,]+)\s*msnm\s*Lectura:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}\s*[AP]M)/g;
-    const embalses = [];
+    const cortes = SITR_SECCIONES.map(([txt, tipo]) => ({ tipo, i: h.indexOf(txt + " (MW)") })).filter((c) => c.i >= 0).sort((a, b) => a.i - b.i);
+    if (!cortes.length) return {};
+    const tipos = {};
+    // Los nombres van dentro de <td><span>Nombre</span></td> en las tablas de cada sección.
+    const re = /<td[^>]*>\s*<span[^>]*>([^<]{2,60})<\/span>/g;
     let m;
-    while ((m = re.exec(txt))) {
-      const min = numICE(m[3]), max = numICE(m[4]), actual = numICE(m[5]);
-      if (min == null || max == null || actual == null || max <= min) continue;
-      embalses.push({
-        nombre: m[2].replace(/\s+/g, " ").trim(),
-        min, max, actual,
-        // Porcentaje DEL RANGO ÚTIL DE NIVEL, que no es lo mismo que porcentaje de volumen:
-        // un embalse no guarda el agua de forma pareja a lo alto. Puede salir negativo cuando
-        // el nivel está por debajo del mínimo de operación, y eso también vale la pena verlo.
-        pct: Math.round(((actual - min) / (max - min)) * 1000) / 10,
-        lectura: paDate(m[6].replace(/\s+/g, " ")),
-      });
+    while ((m = re.exec(h))) {
+      const nombre = m[1].replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+      if (!nombre) continue;
+      let tipo = null;
+      for (const c of cortes) if (m.index >= c.i) tipo = c.tipo;
+      if (tipo) tipos[nombre] = tipo;
     }
-    return { embalses, fuente: "IMHPA (Ley 209 de 2021, uso con cita de la fuente)" };
+    return tipos;
+  });
+}
+
+// Una planta puede tener varias unidades (Baitún 1, 2 y 4). Para el mapa interesa la planta.
+const sitrPlanta = (n) => String(n || "").replace(/\s+GGC\d+$/i, "").replace(/\s+U?\d+$/, "").trim();
+const numPA = (v) => { const n = parseFloat(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : null; };
+// El SITR da la hora partida en campos, con el mes empezando en 0, y Panamá va en UTC−5.
+function sitrHora(t) {
+  if (!t) return null;
+  const y = +t.y, mes = +t.m, d = +t.d, h = +t.h, mi = +t.mi;
+  if (![y, mes, d, h, mi].every(Number.isFinite)) return null;
+  return new Date(Date.UTC(y, mes, d, h + 5, mi)).toISOString();
+}
+
+async function energiaPA(ctx) {
+  return cachedJSON("https://celeste.cache/energia/pa/v2", 300, ctx, async () => {
+    const cab = { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } };
+    const [rSin, rGen, tipos] = await Promise.all([fetch(SITR.sin, cab), fetch(SITR.gen, cab), sitrTipos(ctx)]);
+    if (!rSin.ok || !rGen.ok) return { error: "El SITR del CND no respondió.", plantas: [], embalses: [] };
+    const sin = await rSin.json();
+    const gen = await rGen.json();
+
+    // Estado del sistema: generación, demanda, intercambios, reserva y frecuencia de la red.
+    const sistema = {};
+    const claves = { "Generación total": "generacion", "Carga total": "demanda", "Intercambio neto": "intercambio", "Intercambio programado": "programado", "Reserva rodante": "reserva", "Frecuencia": "frecuencia" };
+    (sin.data || []).forEach((d) => { const k = claves[d.name]; if (k) sistema[k] = { valor: numPA(d.value), unidad: d.engunit || "" }; });
+    const maxHist = (sin.max || [])[0] ? { fecha: sin.max[0].date, valor: numPA(sin.max[0].value) } : null;
+
+    // Mezcla por fuente. El nombre viene como "Hídrica 176.08 (12.62%)".
+    const mezcla = (gen.pie || []).map((p) => {
+      const nom = String(p.name || "").replace(/\s*[\d.,]+\s*\([^)]*\)\s*$/, "").trim();
+      const pct = (String(p.name || "").match(/\(([\d.,]+)%\)/) || [])[1];
+      return { fuente: nom, mw: numPA(p.value), pct: pct ? numPA(pct) : null };
+    }).filter((x) => x.fuente && x.mw != null);
+
+    // Unidades agrupadas en plantas, con su tipo.
+    const porPlanta = new Map();
+    (gen.unit || []).forEach((u) => {
+      const mw = numPA(u.value);
+      if (mw == null) return;
+      const nombre = sitrPlanta(u.name);
+      if (!nombre) return;
+      const p = porPlanta.get(nombre) || { nombre, tipo: tipos[u.name] || "Otra", mw: 0, unidades: 0 };
+      p.mw += mw;
+      p.unidades += 1;
+      if (p.tipo === "Otra" && tipos[u.name]) p.tipo = tipos[u.name];
+      porPlanta.set(nombre, p);
+    });
+    const plantas = [...porPlanta.values()].map((p) => ({ ...p, mw: Math.round(p.mw * 100) / 100 }));
+
+    // Embalses: el SITR ya publica mínimo y máximo de operación, así que el porcentaje es suyo.
+    const embalses = (sin.water || []).map((w) => {
+      const actual = numPA(w.value), min = numPA(w.lo), max = numPA(w.hi);
+      if (actual == null || min == null || max == null || max <= min) return null;
+      return { nombre: String(w.name || "").trim(), actual, min, max, pct: Math.round(((actual - min) / (max - min)) * 1000) / 10 };
+    }).filter(Boolean);
+
+    // Curva de 24 h: vienen ~1.441 puntos (uno por minuto). Se deja uno cada 15 para el gráfico.
+    const serie = (sin.trend && sin.trend.series) || [];
+    const curva = [];
+    for (let i = 0; i < serie.length; i += 15) {
+      const s = serie[i];
+      const t = sitrHora(s && s.time);
+      if (!t) continue;
+      const v = s.value || [];
+      curva.push({ t, gen: numPA(v[0]), dem: numPA(v[1]), pron: numPA(v[2]) });
+    }
+
+    return {
+      hora: sin.update || gen.update || null,
+      sistema, maxHistorico: maxHist, mezcla, plantas, embalses, curva,
+      fuente: "CND / ETESA, Sistema de Información en Tiempo Real (SITR).",
+    };
   });
 }
 

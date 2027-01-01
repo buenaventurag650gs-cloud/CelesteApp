@@ -491,6 +491,28 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .ene-click li.activa { background: var(--accent-soft); outline: 1px solid var(--accent); }
 .ene-click li b { margin-left: auto; font-variant-numeric: tabular-nums; }
 .ene-click li .aviso-sub { color: var(--muted); font-size: .76rem; flex: 0 0 auto; }
+.ene-chips + .ene-chips { margin-top: -2px; }
+/* Estado del sistema: tarjetas y curva de 24 h */
+.ene-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin: 2px 0 8px; }
+.ene-tile { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: var(--card-solid); }
+.ene-tile-lbl { display: block; font-size: 11px; color: var(--muted); line-height: 1.2; }
+.ene-tile b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ene-tile-u { font-size: 11px; font-weight: 400; color: var(--muted); }
+.ene-tile-x { display: block; font-size: 10.5px; color: var(--muted); }
+.ene-curva { margin-top: 6px; }
+.ene-svg { display: block; width: 100%; height: auto; }
+.ene-grid { stroke: var(--line); stroke-width: .5; }
+.ene-eje { font: 500 7px/1 var(--font); fill: var(--muted); }
+.ene-l-gen, .ene-l-dem, .ene-l-pron { fill: none; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+.ene-l-gen { stroke: #4f9fd0; }
+.ene-l-dem { stroke: var(--ink); }
+.ene-l-pron { stroke: #c9832f; stroke-dasharray: 3 2; stroke-width: 1.1; }
+.ene-leyenda { margin: 2px 0 0; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ene-k { width: 10px; height: 2.5px; border-radius: 2px; display: inline-block; margin-left: 6px; }
+.ene-k:first-child { margin-left: 0; }
+.ene-k-gen { background: #4f9fd0; }
+.ene-k-dem { background: var(--ink); }
+.ene-k-pron { background: #c9832f; }
 .modo-energia #layerGroups, .modo-energia .panel-body > .hint { display: none; }
 .modo-energia .capa-datos { display: none; }
 .modo-energia .leaflet-energia-pane { display: block !important; }
