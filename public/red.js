@@ -215,12 +215,15 @@
   map.getPane("redaero").classList.add("capa-datos", "capa-red");
   map.createPane("redsismo").style.zIndex = 460;
   map.getPane("redsismo").classList.add("capa-datos", "capa-red");
+  map.createPane("redincendio").style.zIndex = 461;
+  map.getPane("redincendio").classList.add("capa-datos", "capa-red");
   map.createPane("referencia").style.zIndex = 458;
   map.getPane("referencia").style.pointerEvents = "none";
   const rendIMN = L.canvas({ pane: "redimn", padding: 0.3 }).addTo(map);
   const rendPA = L.canvas({ pane: "redpa", padding: 0.3 }).addTo(map);
   const rendAero = L.canvas({ pane: "redaero", padding: 0.3 }).addTo(map);
   const rendSismo = L.canvas({ pane: "redsismo", padding: 0.3 }).addTo(map);
+  const rendIncendio = L.canvas({ pane: "redincendio", padding: 0.3 }).addTo(map);
 
   // Etiquetas con el valor solo al acercarse
   const syncLabels = () => map.getContainer().classList.toggle("ver-etiquetas", map.getZoom() >= 10);
@@ -723,9 +726,10 @@
   const ICON_AERO = `<span class="pop-ico">${(C.icon && C.icon("plane")) || ""}</span>`;
 
   // ----- Sismos (USGS) -----
-  // Costa Rica no publica un catálogo sísmico abierto en vivo (la RSN de la UCR solo tiene boletines
-  // mensuales y un catálogo histórico); se usa el servicio del USGS, que cubre el país en tiempo real
-  // y es de dominio público. Últimos 30 días, magnitud 2.0 o mayor.
+  // Ni Costa Rica (RSN-UCR: boletines mensuales y catálogo histórico, no en vivo) ni Panamá (Instituto
+  // de Geociencias-UP) publican un catálogo sísmico abierto en tiempo real con API propia; se usa el
+  // servicio del USGS, que cubre ambos países en vivo con un único formato. Últimos 30 días, magnitud
+  // 2.0 o mayor.
   const sismo = { on: false, group: null, list: null };
   const ICON_SISMO = `<span class="pop-ico">${(C.icon && C.icon("quake")) || ""}</span>`;
 
@@ -753,7 +757,7 @@
         ${s.sentido ? `<tr><td>Reportes "¿lo sintió?"</td><td><b>${s.sentido}</b></td></tr>` : ""}
         ${s.tsunami ? `<tr><td colspan="2"><b>Con posible alerta de tsunami</b></td></tr>` : ""}
       </table>
-      <div class="pop-foot">${s.revisado ? "Localización revisada" : "Localización automática, preliminar"}.<br>Fuente: USGS (catálogo mundial; Costa Rica no publica uno propio en vivo).${s.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Ver en el USGS</a>` : ""}</div>
+      <div class="pop-foot">${s.revisado ? "Localización revisada" : "Localización automática, preliminar"}.<br>Fuente: USGS (catálogo mundial; ni Costa Rica ni Panamá publican uno propio en vivo).${s.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Ver en el USGS</a>` : ""}</div>
     </div>`;
   }
 
@@ -792,6 +796,80 @@
     } catch (e) {
       console.error("sismos", e);
       $(".sismo-stamp", box).textContent = "No se pudieron cargar los sismos.";
+    }
+  };
+
+  // ----- Incendios (NASA FIRMS) -----
+  // Reemplaza la imagen de satélite de "focos de ayer" (un mosaico sin detalle por punto) por algo
+  // más robusto: cada foco de calor de VIIRS y MODIS, combinados, de los últimos 2 días, con su
+  // potencia radiativa (FRP) y confianza. VIIRS (375 m) detecta fuegos más pequeños y de noche; MODIS
+  // (1 km) complementa con otra pasada del satélite.
+  const incendio = { on: false, group: null, list: null };
+  const ICON_INCENDIO = `<span class="pop-ico">${(C.icon && C.icon("flame")) || ""}</span>`;
+
+  // Color por confianza: un foco de baja confianza puede ser un reflejo o una fuente de calor que no es fuego
+  function colorConfianza(c) {
+    if (c === "alta") return "#c4452f";
+    if (c === "media") return "#e08f3c";
+    return "#c9b45a"; // baja
+  }
+  // Radio por potencia radiativa (FRP, en MW): a más MW, fuego más intenso o de mayor área
+  function radioFRP(frp) {
+    if (!Number.isFinite(frp) || frp <= 0) return 3.5;
+    return Math.max(3.5, Math.min(15, 3 + 2.6 * Math.log10(frp + 1)));
+  }
+
+  function popupIncendio(f) {
+    return `<div class="pop">
+      <div class="pop-head">${ICON_INCENDIO}<div><b>Foco de calor</b><div class="pop-meta">Confianza ${f.confianza || "–"}</div></div></div>
+      <div class="pop-time">${f.hora ? `${fmtTime(f.hora)} · hace ${C.ago(new Date(f.hora))}` : "Hora no disponible"}</div>
+      <table class="pop-vals">
+        <tr><td>Potencia radiativa (FRP)</td><td><b>${Number.isFinite(f.frp) ? C.fmtNum1.format(f.frp) : "–"}</b> MW</td></tr>
+        <tr><td>Coordenadas</td><td><b>${f.lat.toFixed(3)}, ${f.lon.toFixed(3)}</b></td></tr>
+        <tr><td>Satélite</td><td><b>${esc(f.instrumento || "–")}${f.satelite ? ` (${esc(f.satelite)})` : ""}</b></td></tr>
+        ${f.diaNoche ? `<tr><td>Detectado de</td><td><b>${f.diaNoche}</b></td></tr>` : ""}
+      </table>
+      <div class="pop-foot">Es un modelo de detección remota, no una confirmación en el terreno: puede incluir quemas agrícolas, fuentes industriales de calor u otros falsos positivos, sobre todo con confianza baja.<br>Fuente: NASA FIRMS (VIIRS y MODIS).</div>
+    </div>`;
+  }
+
+  function drawIncendio() {
+    if (incendio.group) map.removeLayer(incendio.group);
+    if (!incendio.on || !incendio.list) return;
+    const g = L.layerGroup();
+    incendio.list.forEach((f) => {
+      if (!Number.isFinite(f.lat) || !Number.isFinite(f.lon)) return;
+      const col = colorConfianza(f.confianza);
+      const m = L.circleMarker([f.lat, f.lon], {
+        pane: "redincendio", renderer: rendIncendio, bubblingMouseEvents: false, radius: radioFRP(f.frp),
+        fillColor: col, fillOpacity: 0.6, color: col, weight: 1.2,
+      });
+      m.bindPopup(() => popupIncendio(f), { maxWidth: 320, className: "pop-est" });
+      m.addTo(g);
+    });
+    incendio.group = g.addTo(map);
+  }
+
+  C.ext.redincendio = async (on, box) => {
+    incendio.on = on;
+    const extra = $(".layer-extra", box);
+    if (on && !extra.dataset.ready) {
+      extra.dataset.ready = "1";
+      extra.insertAdjacentHTML("afterbegin", `<p class="stamp incendio-stamp">Cargando focos de calor…</p>
+        <p class="layer-desc">Focos de calor de los últimos 2 días, de los satélites VIIRS y MODIS (NASA FIRMS). El color indica la confianza de la detección (rojo: alta; naranja: media; amarillo: baja) y el tamaño, la potencia radiativa del fuego. Toca un punto para ver el detalle.</p>`);
+    }
+    if (!on) { if (incendio.group) map.removeLayer(incendio.group); return; }
+    try {
+      const data = await fetch("/api/incendios").then((r) => r.json());
+      incendio.list = data.incendios || [];
+      drawIncendio();
+      const altas = incendio.list.filter((f) => f.confianza === "alta").length;
+      $(".incendio-stamp", box).textContent = data.error
+        ? "No se pudo cargar: falta configurar la llave de NASA FIRMS."
+        : `${incendio.list.length} focos de calor en los últimos 2 días (${altas} de confianza alta).`;
+    } catch (e) {
+      console.error("incendios", e);
+      $(".incendio-stamp", box).textContent = "No se pudieron cargar los focos de calor.";
     }
   };
 })();

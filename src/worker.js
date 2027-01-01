@@ -51,7 +51,10 @@ export default {
       if (url.pathname === "/api/avisos") return avisos(ctx);
       if (url.pathname === "/api/energia/cr") return energiaCR(ctx);
       if (url.pathname === "/api/energia/panama") return energiaPA(ctx);
+      if (url.pathname === "/api/aire") return aireGrid(ctx);
+      if (url.pathname === "/api/mar") return marGrid(ctx);
       if (url.pathname === "/api/sismos") return sismos(ctx);
+      if (url.pathname === "/api/incendios") return incendios(ctx, env);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
     } catch (err) {
@@ -352,6 +355,144 @@ async function modelGrid(ctx) {
     v[name] = arr;
   });
   const res = json({ lats, lons, times, vars: v, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
+// ---------- Calidad del aire ----------
+// Modelo CAMS del servicio europeo Copernicus, servido por Open-Meteo. Se pide sobre la misma
+// rejilla que el modelo del índice. Es un modelo, no estaciones en tierra: da una idea continua
+// de todo el territorio, pero no sustituye una medición oficial en un punto.
+const AIRE_VARS = ["pm2_5", "pm10", "ozone", "nitrogen_dioxide", "sulphur_dioxide", "carbon_monoxide", "dust", "uv_index"];
+
+async function aireGrid(ctx) {
+  const hourKey = new Date().toISOString().slice(0, 13);
+  const cache = caches.default;
+  const key = new Request(`https://celeste.cache/aire/v1/${hourKey}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  const g = MODEL_GRID;
+  const lats = [], lons = [];
+  for (let la = g.lat0; la <= g.lat1 + 1e-9; la += g.step) lats.push(+la.toFixed(3));
+  for (let lo = g.lon0; lo <= g.lon1 + 1e-9; lo += g.step) lons.push(+lo.toFixed(3));
+  const pts = [];
+  lats.forEach((la) => lons.forEach((lo) => pts.push([la, lo])));
+
+  const chunks = [];
+  for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+  const results = await Promise.all(chunks.map(async (c) => {
+    const q = new URLSearchParams({
+      latitude: c.map((p) => p[0]).join(","),
+      longitude: c.map((p) => p[1]).join(","),
+      current: AIRE_VARS.join(","),
+      timezone: "GMT",
+    });
+    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}`);
+    if (!r.ok) throw new Error(`aire ${r.status}`);
+    const j = await r.json();
+    return Array.isArray(j) ? j : [j];
+  }));
+  const all = results.flat();
+  if (all.length !== pts.length) return json({ error: "Respuesta incompleta del modelo de aire." }, 502);
+
+  const ny = lats.length, nx = lons.length;
+  const vars = {};
+  AIRE_VARS.forEach((name) => {
+    const arr = new Array(ny * nx);
+    all.forEach((p, idx) => {
+      const v = p.current ? p.current[name] : null;
+      arr[idx] = v == null ? null : Math.round(v * 10) / 10;
+    });
+    vars[name] = arr;
+  });
+  const hora = (all[0] && all[0].current && all[0].current.time) || null;
+  const res = json({ lats, lons, vars, hora, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
+// ---------- Mar ----------
+// Modelos de oleaje globales servidos por Open-Meteo. Sobre tierra devuelven nulo, así que la
+// superficie queda recortada a la costa sin que haya que enmascararla.
+// Aparte de la rejilla se piden las mareas de cuatro puertos, dos en cada océano: el nivel del
+// mar no tiene sentido como mapa (sube y baja casi igual en toda la costa) pero sí como curva.
+const MAR_VARS = ["wave_height", "wave_period", "wave_direction", "swell_wave_height", "ocean_current_velocity"];
+const PUERTOS = [
+  { nombre: "Puntarenas", pais: "Costa Rica", mar: "Pacífico", lat: 9.976, lon: -84.838 },
+  { nombre: "Limón", pais: "Costa Rica", mar: "Caribe", lat: 9.99, lon: -83.03 },
+  { nombre: "Ciudad de Panamá", pais: "Panamá", mar: "Pacífico", lat: 8.93, lon: -79.55 },
+  { nombre: "Colón", pais: "Panamá", mar: "Caribe", lat: 9.37, lon: -79.9 },
+];
+
+async function marGrid(ctx) {
+  const hourKey = new Date().toISOString().slice(0, 13);
+  const cache = caches.default;
+  const key = new Request(`https://celeste.cache/mar/v1/${hourKey}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  const g = MODEL_GRID;
+  const lats = [], lons = [];
+  for (let la = g.lat0; la <= g.lat1 + 1e-9; la += g.step) lats.push(+la.toFixed(3));
+  for (let lo = g.lon0; lo <= g.lon1 + 1e-9; lo += g.step) lons.push(+lo.toFixed(3));
+  const pts = [];
+  lats.forEach((la) => lons.forEach((lo) => pts.push([la, lo])));
+
+  const chunks = [];
+  for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+  const [rejilla, mareas] = await Promise.all([
+    Promise.all(chunks.map(async (c) => {
+      const q = new URLSearchParams({
+        latitude: c.map((p) => p[0]).join(","),
+        longitude: c.map((p) => p[1]).join(","),
+        current: MAR_VARS.join(","),
+        timezone: "GMT",
+      });
+      const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?${q}`);
+      if (!r.ok) throw new Error(`mar ${r.status}`);
+      const j = await r.json();
+      return Array.isArray(j) ? j : [j];
+    })),
+    (async () => {
+      const q = new URLSearchParams({
+        latitude: PUERTOS.map((p) => p.lat).join(","),
+        longitude: PUERTOS.map((p) => p.lon).join(","),
+        hourly: "sea_level_height_msl",
+        past_hours: "6",
+        forecast_hours: "42",
+        timezone: "GMT",
+        timeformat: "unixtime",
+      });
+      const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?${q}`);
+      if (!r.ok) return [];
+      const j = await r.json();
+      const arr = Array.isArray(j) ? j : [j];
+      return PUERTOS.map((p, i) => {
+        const h = arr[i] && arr[i].hourly;
+        if (!h) return null;
+        const nivel = (h.sea_level_height_msl || []).map((v) => (v == null ? null : Math.round(v * 100) / 100));
+        if (!nivel.some((v) => v != null)) return null;
+        return { ...p, t: h.time || [], nivel };
+      }).filter(Boolean);
+    })(),
+  ]);
+
+  const all = rejilla.flat();
+  if (all.length !== pts.length) return json({ error: "Respuesta incompleta del modelo de oleaje." }, 502);
+
+  const ny = lats.length, nx = lons.length;
+  const vars = {};
+  MAR_VARS.forEach((name) => {
+    const arr = new Array(ny * nx);
+    all.forEach((p, idx) => {
+      const v = p.current ? p.current[name] : null;
+      arr[idx] = v == null ? null : Math.round(v * 100) / 100;
+    });
+    vars[name] = arr;
+  });
+  const hora = (all[0] && all[0].current && all[0].current.time) || null;
+  const res = json({ lats, lons, vars, mareas, hora, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
@@ -766,31 +907,113 @@ async function energiaCR(ctx) {
   });
 }
 
-// Panamá: niveles actuales de las centrales hidroeléctricas del IMHPA. La página son tarjetas de
-// texto, no una tabla, así que se quitan las etiquetas y se lee el texto resultante.
-async function energiaPA(ctx) {
-  return cachedJSON("https://celeste.cache/energia/pa/v1", 900, ctx, async () => {
-    const r = await fetch("https://www.imhpa.gob.pa/es/embalses", { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
-    if (!r.ok) return { error: "La página de embalses del IMHPA no respondió.", embalses: [] };
+// ---------- Panamá: SITR del Centro Nacional de Despacho (ETESA) ----------
+// El SITR es el sitio público de tiempo real del operador del sistema eléctrico panameño.
+// Publica dos JSON abiertos, así que no hay que raspar HTML para los datos vivos:
+//   sin.json → estado del sistema, curva de 24 h minuto a minuto y niveles de 38 embalses
+//   gen.json → mezcla por fuente y los MW de cada una de las ~271 unidades generadoras
+// Lo único que sí hay que leer del HTML es a qué tipo pertenece cada unidad (el JSON no lo dice):
+// la página las agrupa en secciones, así que se mira en qué sección cae cada nombre.
+const SITR = {
+  sin: "https://sitr.cnd.com.pa/m/pub/data/sin.json",
+  gen: "https://sitr.cnd.com.pa/m/pub/data/gen.json",
+  html: "https://sitr.cnd.com.pa/m/pub/gen.html",
+};
+const SITR_SECCIONES = [["Hidroeléctricas", "Hídrica"], ["Térmicas", "Térmica"], ["Solares", "Solar"], ["Eólicas", "Eólica"], ["Biogas", "Biogás"]];
+
+// Tipo de cada unidad. Cambia solo cuando entra una planta nueva, así que se guarda 6 horas.
+async function sitrTipos(ctx) {
+  return cachedJSON("https://celeste.cache/energia/pa/tipos/v2", 21600, ctx, async () => {
+    const r = await fetch(SITR.html, { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } });
+    if (!r.ok) return {};
     const h = await r.text();
-    const txt = h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
-    const re = /([\d.,]+)\s*msnm\s+([^]{2,60}?)\s*Min\.\s*([\d.,]+)\s*msnm\s*Max\.\s*([\d.,]+)\s*msnm\s*Actual:\s*([\d.,]+)\s*msnm\s*Lectura:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}\s*[AP]M)/g;
-    const embalses = [];
+    const cortes = SITR_SECCIONES.map(([txt, tipo]) => ({ tipo, i: h.indexOf(txt + " (MW)") })).filter((c) => c.i >= 0).sort((a, b) => a.i - b.i);
+    if (!cortes.length) return {};
+    const tipos = {};
+    // Los nombres van dentro de <td><span>Nombre</span></td> en las tablas de cada sección.
+    const re = /<td[^>]*>\s*<span[^>]*>([^<]{2,60})<\/span>/g;
     let m;
-    while ((m = re.exec(txt))) {
-      const min = numICE(m[3]), max = numICE(m[4]), actual = numICE(m[5]);
-      if (min == null || max == null || actual == null || max <= min) continue;
-      embalses.push({
-        nombre: m[2].replace(/\s+/g, " ").trim(),
-        min, max, actual,
-        // Porcentaje DEL RANGO ÚTIL DE NIVEL, que no es lo mismo que porcentaje de volumen:
-        // un embalse no guarda el agua de forma pareja a lo alto. Puede salir negativo cuando
-        // el nivel está por debajo del mínimo de operación, y eso también vale la pena verlo.
-        pct: Math.round(((actual - min) / (max - min)) * 1000) / 10,
-        lectura: paDate(m[6].replace(/\s+/g, " ")),
-      });
+    while ((m = re.exec(h))) {
+      const nombre = m[1].replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+      if (!nombre) continue;
+      let tipo = null;
+      for (const c of cortes) if (m.index >= c.i) tipo = c.tipo;
+      if (tipo) tipos[nombre] = tipo;
     }
-    return { embalses, fuente: "IMHPA (Ley 209 de 2021, uso con cita de la fuente)" };
+    return tipos;
+  });
+}
+
+// Una planta puede tener varias unidades (Baitún 1, 2 y 4). Para el mapa interesa la planta.
+const sitrPlanta = (n) => String(n || "").replace(/\s+GGC\d+$/i, "").replace(/\s+U?\d+$/, "").trim();
+const numPA = (v) => { const n = parseFloat(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : null; };
+// El SITR da la hora partida en campos, con el mes empezando en 0, y Panamá va en UTC−5.
+function sitrHora(t) {
+  if (!t) return null;
+  const y = +t.y, mes = +t.m, d = +t.d, h = +t.h, mi = +t.mi;
+  if (![y, mes, d, h, mi].every(Number.isFinite)) return null;
+  return new Date(Date.UTC(y, mes, d, h + 5, mi)).toISOString();
+}
+
+async function energiaPA(ctx) {
+  return cachedJSON("https://celeste.cache/energia/pa/v2", 300, ctx, async () => {
+    const cab = { headers: { "User-Agent": "CelesteApp/0.1 (visor climatico)" } };
+    const [rSin, rGen, tipos] = await Promise.all([fetch(SITR.sin, cab), fetch(SITR.gen, cab), sitrTipos(ctx)]);
+    if (!rSin.ok || !rGen.ok) return { error: "El SITR del CND no respondió.", plantas: [], embalses: [] };
+    const sin = await rSin.json();
+    const gen = await rGen.json();
+
+    // Estado del sistema: generación, demanda, intercambios, reserva y frecuencia de la red.
+    const sistema = {};
+    const claves = { "Generación total": "generacion", "Carga total": "demanda", "Intercambio neto": "intercambio", "Intercambio programado": "programado", "Reserva rodante": "reserva", "Frecuencia": "frecuencia" };
+    (sin.data || []).forEach((d) => { const k = claves[d.name]; if (k) sistema[k] = { valor: numPA(d.value), unidad: d.engunit || "" }; });
+    const maxHist = (sin.max || [])[0] ? { fecha: sin.max[0].date, valor: numPA(sin.max[0].value) } : null;
+
+    // Mezcla por fuente. El nombre viene como "Hídrica 176.08 (12.62%)".
+    const mezcla = (gen.pie || []).map((p) => {
+      const nom = String(p.name || "").replace(/\s*[\d.,]+\s*\([^)]*\)\s*$/, "").trim();
+      const pct = (String(p.name || "").match(/\(([\d.,]+)%\)/) || [])[1];
+      return { fuente: nom, mw: numPA(p.value), pct: pct ? numPA(pct) : null };
+    }).filter((x) => x.fuente && x.mw != null);
+
+    // Unidades agrupadas en plantas, con su tipo.
+    const porPlanta = new Map();
+    (gen.unit || []).forEach((u) => {
+      const mw = numPA(u.value);
+      if (mw == null) return;
+      const nombre = sitrPlanta(u.name);
+      if (!nombre) return;
+      const p = porPlanta.get(nombre) || { nombre, tipo: tipos[u.name] || "Otra", mw: 0, unidades: 0 };
+      p.mw += mw;
+      p.unidades += 1;
+      if (p.tipo === "Otra" && tipos[u.name]) p.tipo = tipos[u.name];
+      porPlanta.set(nombre, p);
+    });
+    const plantas = [...porPlanta.values()].map((p) => ({ ...p, mw: Math.round(p.mw * 100) / 100 }));
+
+    // Embalses: el SITR ya publica mínimo y máximo de operación, así que el porcentaje es suyo.
+    const embalses = (sin.water || []).map((w) => {
+      const actual = numPA(w.value), min = numPA(w.lo), max = numPA(w.hi);
+      if (actual == null || min == null || max == null || max <= min) return null;
+      return { nombre: String(w.name || "").trim(), actual, min, max, pct: Math.round(((actual - min) / (max - min)) * 1000) / 10 };
+    }).filter(Boolean);
+
+    // Curva de 24 h: vienen ~1.441 puntos (uno por minuto). Se deja uno cada 15 para el gráfico.
+    const serie = (sin.trend && sin.trend.series) || [];
+    const curva = [];
+    for (let i = 0; i < serie.length; i += 15) {
+      const s = serie[i];
+      const t = sitrHora(s && s.time);
+      if (!t) continue;
+      const v = s.value || [];
+      curva.push({ t, gen: numPA(v[0]), dem: numPA(v[1]), pron: numPA(v[2]) });
+    }
+
+    return {
+      hora: sin.update || gen.update || null,
+      sistema, maxHistorico: maxHist, mezcla, plantas, embalses, curva,
+      fuente: "CND / ETESA, Sistema de Información en Tiempo Real (SITR).",
+    };
   });
 }
 
@@ -912,10 +1135,11 @@ async function avisos(ctx) {
 // ---------- Sismos ----------
 
 // Servicio FDSN de eventos del USGS: catálogo mundial, dominio público, sin llave de acceso.
-// Costa Rica no publica un catálogo sísmico abierto con API propia (la RSN de la UCR solo tiene
-// catálogo histórico descargable y boletines mensuales en PDF); el USGS sí cubre el país en vivo.
+// Ni Costa Rica (RSN-UCR: solo boletines mensuales en PDF y catálogo histórico descargable) ni
+// Panamá (Instituto de Geociencias-UP) publican un catálogo sísmico abierto en tiempo real con
+// API propia; el USGS cubre ambos países en vivo con su red mundial, con un único formato.
 async function sismos(ctx) {
-  return cachedJSON("https://celeste.cache/sismos", 300, ctx, async () => {
+  return cachedJSON("https://celeste.cache/sismos/v2", 300, ctx, async () => {
     const dias = 30;
     const fin = new Date();
     const inicio = new Date(fin.getTime() - dias * 86400000);
@@ -923,8 +1147,8 @@ async function sismos(ctx) {
       format: "geojson",
       starttime: inicio.toISOString().slice(0, 19),
       endtime: fin.toISOString().slice(0, 19),
-      // Caja un poco más ancha que el país, para no perder sismos cerca de la frontera o en el mar
-      minlatitude: "7.3", maxlatitude: "11.5", minlongitude: "-86.8", maxlongitude: "-81.8",
+      // Caja que cubre Costa Rica y Panamá completos, con margen hacia el mar y las fronteras
+      minlatitude: "6", maxlatitude: "12", minlongitude: "-87", maxlongitude: "-76",
       minmagnitude: "2.0",
       orderby: "time",
     });
@@ -940,7 +1164,7 @@ async function sismos(ctx) {
         return {
           id: f.id, mag: p.mag, tipoMag: p.magType, lugar: p.place, hora: p.time,
           lon, lat, prof, // profundidad en km
-          sentido: p.felt,      // reportes de "¿lo sintió?" recibidos por el USGS (casi siempre null en CR)
+          sentido: p.felt,      // reportes de "¿lo sintió?" recibidos por el USGS (casi siempre null en la región)
           alerta: p.alert,      // alerta PAGER de impacto (null si no aplica)
           tsunami: p.tsunami === 1,
           revisado: p.status === "reviewed",
@@ -949,6 +1173,67 @@ async function sismos(ctx) {
       }),
     };
   });
+}
+
+// NASA FIRMS (LANCE): focos de calor detectados por los satélites VIIRS (375 m, más sensible a
+// fuegos pequeños y mejor de noche) y MODIS (1 km, con más años de historial). Cada satélite pasa
+// varias veces al día; se combinan las dos fuentes para no perder detecciones de una sola pasada.
+// Requiere una MAP_KEY gratuita (variable de entorno FIRMS_MAP_KEY), pedida una sola vez en
+// firms.modaps.eosdis.nasa.gov/api/map_key — sin costo, hasta 5000 consultas cada 10 minutos.
+async function incendios(ctx, env) {
+  return cachedJSON("https://celeste.cache/incendios/v1", 900, ctx, async () => {
+    const key = env.FIRMS_MAP_KEY;
+    if (!key) return { incendios: [], error: "Falta configurar FIRMS_MAP_KEY." };
+    const bbox = "-87,6,-76,12"; // Costa Rica y Panamá, con el mismo margen que los sismos
+    const dias = 2; // focos activos recientes, no un historial largo
+    const fuentes = ["VIIRS_SNPP_NRT", "MODIS_NRT"];
+    const listas = await Promise.all(
+      fuentes.map(async (fuente) => {
+        const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${key}/${fuente}/${bbox}/${dias}`;
+        const r = await fetch(url);
+        if (!r.ok) return [];
+        const texto = await r.text();
+        const filas = texto.trim().split("\n");
+        if (filas.length < 2 || !filas[0].startsWith("latitude")) return []; // CSV de error, no de datos
+        const cabecera = filas[0].split(",");
+        return filas.slice(1).map((linea) => {
+          const valores = linea.split(",");
+          const f = {};
+          cabecera.forEach((c, i) => (f[c] = valores[i]));
+          return focoFIRMS(f, fuente);
+        });
+      })
+    );
+    return { incendios: listas.flat() };
+  });
+}
+
+// Normaliza un foco de VIIRS o MODIS a un formato común. La confianza viene en escalas distintas
+// según el sensor: VIIRS la da como letra (l/n/h = baja/nominal/alta); MODIS, como número 0-100.
+function focoFIRMS(f, fuente) {
+  const lat = parseFloat(f.latitude), lon = parseFloat(f.longitude);
+  const frp = parseFloat(f.frp); // potencia radiativa del fuego, en megavatios: a más MW, fuego más intenso o más grande
+  let confianza;
+  if (f.confidence === "l" || f.confidence === "n" || f.confidence === "h") {
+    confianza = { l: "baja", n: "media", h: "alta" }[f.confidence];
+  } else {
+    const c = parseFloat(f.confidence);
+    confianza = c >= 80 ? "alta" : c >= 50 ? "media" : "baja";
+  }
+  let hora = null;
+  if (f.acq_date && f.acq_time) {
+    const hhmm = String(f.acq_time).padStart(4, "0");
+    hora = Date.parse(`${f.acq_date}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}:00Z`);
+  }
+  return {
+    lat, lon,
+    frp: Number.isFinite(frp) ? frp : null,
+    confianza,
+    instrumento: fuente.startsWith("VIIRS") ? "VIIRS" : "MODIS",
+    satelite: f.satellite,
+    hora,
+    diaNoche: f.daynight === "D" ? "día" : f.daynight === "N" ? "noche" : null,
+  };
 }
 
 // ---------- Acceso ----------

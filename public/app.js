@@ -39,10 +39,6 @@
   function isToday(date) {
     return date.toLocaleDateString("es-CR", { timeZone: TZ }) === new Date().toLocaleDateString("es-CR", { timeZone: TZ });
   }
-  function yesterdayUTC() {
-    return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  }
-
   // Web Mercator
   const R = 6378137;
   const merc = (lat, lng) => [(lng * Math.PI / 180) * R, Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI / 180) / 2)) * R];
@@ -72,6 +68,8 @@
 
   const RAIN_COLORS = ["#a6d8f2", "#78c0ea", "#4aa6e0", "#2f8fd3", "#1f66b5", "#3a3f9c", "#6e2a92", "#b0237a"];
   const THERMAL = ["#2c4f8f", "#3f7fbf", "#6fb3d6", "#a8dcd1", "#e8efb0", "#f7d07a", "#f09a4f", "#d9583a", "#a8263a"];
+  // Escala común de calidad del aire: verde (limpio) a morado (dañino), como los índices oficiales.
+  const AIRE_COLORS = ["#8fd17a", "#c4dd6e", "#eddc63", "#f2b84c", "#e8853f", "#d4523a", "#a83a5e", "#6b2b5c"];
 
   const PAL = {
     rain: { levels: [0.5, 1, 2, 4, 8, 15, 30, 50], colors: RAIN_COLORS, units: "mm/h", words: ["Débil", "Moderada", "Fuerte", "Muy fuerte"], fmt: fmtNum1 },
@@ -81,6 +79,14 @@
     lst: { levels: steps(14, 46, 2), colors: ramp(THERMAL, 17), units: "°C", clamp: true, fmt: fmtNum },
     ndvi: { levels: steps(0, 0.85, 0.05), colors: ramp(["#a6784f", "#c9a86a", "#e3d692", "#b9d77d", "#7fbf5f", "#3f9a49", "#1d6b35"], 18), units: "índice de verdor", clamp: true, fmt: fmtNum2, words: ["Seco o sin vegetación", "Muy verde"] },
     aod: { levels: steps(0.1, 1, 0.1), colors: ramp(["#efe9f6", "#cbbbe2", "#a78fcd", "#8463b8", "#6440a0", "#45237f"], 10), units: "espesor óptico", fmt: fmtNum2, words: ["Aire limpio", "Muy cargado"] },
+    // Calidad del aire: una sola familia de color, de aire limpio a aire dañino.
+    pm25: { levels: [5, 10, 15, 25, 35, 50, 75, 110], colors: AIRE_COLORS, units: "µg/m³ de PM2.5", fmt: fmtNum, words: ["Aire limpio", "Dañino"] },
+    ozono: { levels: [40, 60, 80, 100, 120, 140, 170, 200], colors: AIRE_COLORS, units: "µg/m³ de ozono", fmt: fmtNum, words: ["Poco", "Mucho"] },
+    no2: { levels: [5, 10, 20, 40, 70, 100, 150, 200], colors: AIRE_COLORS, units: "µg/m³ de NO₂", fmt: fmtNum, words: ["Poco", "Mucho"] },
+    polvoaire: { levels: [5, 10, 20, 40, 70, 110, 160, 220], colors: ramp(["#f3ead8", "#e6d4a8", "#d8b877", "#c79a4f", "#b07a35", "#8c5a22"], 8), units: "µg/m³ de polvo", fmt: fmtNum, words: ["Poco", "Mucho"] },
+    uv: { levels: [1, 2, 3, 5, 6, 8, 10, 11], colors: AIRE_COLORS, units: "índice UV", fmt: fmtNum, words: ["Bajo", "Extremo"] },
+    ola: { levels: [0.4, 0.8, 1.2, 1.6, 2, 2.5, 3, 4], colors: ramp(["#dff0f6", "#9fd3e8", "#5fb0d6", "#2f80b8", "#1c5a93", "#123c6b"], 8), units: "m de altura de ola", fmt: fmtNum1, words: ["Mar calmo", "Mar gruesa"] },
+    corriente: { levels: [0.2, 0.5, 1, 1.5, 2, 3, 4, 6], colors: ramp(["#e4f3ee", "#a9ddcd", "#6cc3ab", "#3a9e8a", "#1f7a6c", "#14564f"], 8), units: "km/h de corriente", fmt: fmtNum1, words: ["Suave", "Fuerte"] },
   };
 
   function bandColor(p, v) {
@@ -390,6 +396,7 @@
     cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z"/>',
     alerta: '<path d="M12 3.8 2.8 19.4h18.4z"/><path d="M12 9.6v4.2"/><circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"/>',
     rayo: '<path d="M13 2.5 5.5 13.5h5L10 21.5l7.5-11h-5z"/>',
+    sol: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>',
     drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
     wave: '<path d="M3 9c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/><path d="M3 15c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1 4-1"/>',
     thermo: '<path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
@@ -411,7 +418,11 @@
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
     awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
     usgs: { name: "USGS", cc: "", cls: "src-nasa", title: "United States Geological Survey: catálogo mundial de sismos" },
+    firms: { name: "FIRMS", cc: "", cls: "src-nasa", title: "NASA FIRMS (LANCE): focos de calor de los satélites VIIRS y MODIS" },
     cence: { name: "CENCE", cc: "CR", cls: "src-cr", title: "Centro Nacional de Control de Energía (ICE): Boletín Intra-Diario del sistema eléctrico" },
+    cnd: { name: "CND", cc: "PA", cls: "src-pa", title: "Centro Nacional de Despacho (ETESA): Sistema de Información en Tiempo Real del sistema eléctrico de Panamá" },
+    copernicus: { name: "Copernicus", cc: "EU", cls: "src-eu", title: "Servicio europeo Copernicus, modelo CAMS de composición de la atmósfera" },
+    openmeteo: { name: "Open-Meteo", cc: "EU", cls: "src-eu", title: "Open-Meteo: modelos globales de oleaje, corrientes y mareas" },
   };
   const chip = (k) => { const s = SOURCES[k]; return s ? `<span class="src ${s.cls}" title="${s.title}">${s.name}${s.cc ? `<i>${s.cc}</i>` : ""}</span>` : ""; };
 
@@ -482,7 +493,6 @@
         { key: "lst", tech: "MODIS Terra, temperatura de la superficie de día, compuesto de 8 días a 1 km.", type: "field", icon: "thermo", src: "nasa", id: "MODIS_Terra_L3_Land_Surface_Temp_8Day_Day", name: "Temperatura del suelo de día", desc: "MODIS, promedio de 8 días. Muestra islas de calor.", opacity: 0.75, pal: "lst", srcWidth: 860, sigma: 1.4 },
         { key: "ndvi", tech: "VIIRS SNPP, índice de vegetación (NDVI) de 16 días a 500 m.", type: "field", icon: "leaf", src: "nasa", id: "VIIRS_SNPP_L3_NDVI_16Day", name: "Verdor de la vegetación", desc: "VIIRS, 16 días. Bajo en zonas secas o deforestadas.", opacity: 0.75, pal: "ndvi", srcWidth: 860, sigma: 1.4 },
         { key: "aod", tech: "MODIS MAIAC, espesor óptico de aerosoles a 550 nm, diario.", type: "field", icon: "dust", src: "nasa", id: "MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth", name: "Partículas en el aire", desc: "MODIS, diaria. Humo, polvo y contaminación.", opacity: 0.75, pal: "aod", srcWidth: 680, sigma: 2 },
-        { key: "fires", tech: "VIIRS NOAA-20, anomalías térmicas de 375 m detectadas el día anterior.", type: "fires", icon: "flame", src: "nasa", name: "Focos de incendio", desc: "VIIRS, focos detectados ayer.", opacity: 1 },
       ],
     },
     {
@@ -493,11 +503,32 @@
       ],
     },
     {
+      title: "Calidad del aire",
+      icon: "dust",
+      layers: [
+        { key: "pm25", tech: "Modelo CAMS del servicio europeo Copernicus, servido por Open-Meteo, sobre una rejilla de 0,3° (unos 33 km) que se consulta cada hora. PM2.5 son las partículas de menos de 2,5 micras: las que entran hasta el fondo del pulmón. La guía de la OMS es 15 µg/m³ como promedio de un día. Es un modelo, no una medición: sirve para ver de dónde viene y hacia dónde va el aire cargado, no para certificar un valor en un punto.", type: "ext", icon: "dust", src: "copernicus", pane: "aire-pm25", name: "Partículas finas (PM2.5)", desc: "Las partículas que más daño hacen a la salud, en todo Costa Rica y Panamá.", opacity: 0.75, pal: "pm25" },
+        { key: "ozono", tech: "Ozono a nivel del suelo del modelo CAMS. No es la capa de ozono de la estratósfera: este se forma abajo, con sol y gases del tráfico y la industria, y es el que irrita ojos y vías respiratorias. Sube a media tarde y baja de noche.", type: "ext", icon: "cloud", src: "copernicus", pane: "aire-ozono", name: "Ozono en la superficie", desc: "El ozono que se respira, el que se forma con el sol y los gases del tráfico.", opacity: 0.75, pal: "ozono" },
+        { key: "no2", tech: "Dióxido de nitrógeno del modelo CAMS. Viene sobre todo de motores diésel y de la quema de combustibles, así que marca bien las ciudades y las rutas con más tráfico.", type: "ext", icon: "cloud", src: "copernicus", pane: "aire-no2", name: "Dióxido de nitrógeno (NO₂)", desc: "El gas del tráfico y la quema de combustibles.", opacity: 0.75, pal: "no2" },
+        { key: "polvoaire", tech: "Polvo en suspensión a nivel del suelo según el modelo CAMS, en µg/m³. Es el complemento de la capa satelital de polvo del Sahara: aquella muestra la nube vista desde arriba y esta estima cuánto llega a la altura en que se respira.", type: "ext", icon: "dust", src: "copernicus", pane: "aire-polvo", name: "Polvo a nivel del suelo", desc: "Cuánto polvo del Sahara llega a la altura donde se respira.", opacity: 0.75, pal: "polvoaire" },
+        { key: "uv", tech: "Índice ultravioleta del modelo CAMS, en la escala de la OMS. De 8 para arriba conviene sombra y protección; en la región es normal pasar de 11 al mediodía con cielo despejado.", type: "ext", icon: "sol", src: "copernicus", pane: "aire-uv", name: "Índice UV", desc: "Cuánto quema el sol ahora mismo, en la escala de la OMS.", opacity: 0.75, pal: "uv" },
+      ],
+    },
+    {
+      title: "Oleaje y mareas",
+      icon: "wave",
+      layers: [
+        { key: "oleaje", tech: "Altura significativa de ola de los modelos globales de oleaje servidos por Open-Meteo, sobre la misma rejilla de 0,3°. La altura significativa es el promedio del tercio de olas más altas, que es más o menos lo que un observador llama «el tamaño de las olas»; siempre hay olas mayores. Sobre tierra el modelo no da dato, así que la capa se recorta sola en la costa.", type: "ext", icon: "wave", src: "openmeteo", pane: "mar-oleaje", name: "Altura de las olas", desc: "Qué tan grandes vienen las olas en las cuatro costas de la región.", opacity: 0.8, pal: "ola" },
+        { key: "corriente", tech: "Velocidad de la corriente superficial del océano, del modelo global servido por Open-Meteo. Ayuda a entender arrastre y derivas; no sustituye un aviso de corrientes de resaca, que son un fenómeno de playa y de escala mucho menor.", type: "ext", icon: "wave", src: "openmeteo", pane: "mar-corriente", name: "Corrientes del mar", desc: "Hacia dónde y con qué fuerza se mueve el agua en la superficie.", opacity: 0.8, pal: "corriente" },
+        { key: "mareas", tech: "Nivel del mar respecto a su promedio, del modelo de mareas servido por Open-Meteo, para cuatro puertos: Puntarenas y Limón en Costa Rica, Ciudad de Panamá y Colón en Panamá. Es un pronóstico astronómico, no una medición de mareógrafo, y no incluye el efecto del viento ni de la presión. Para navegar hay que usar las tablas oficiales.", type: "ext", icon: "wave", src: "openmeteo", name: "Mareas de los puertos", desc: "La marea de las próximas horas en Puntarenas, Limón, Ciudad de Panamá y Colón.", opacity: 1, noOpacity: true },
+      ],
+    },
+    {
       title: "Otros riesgos",
       icon: "quake",
       more: true,
       layers: [
-        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y alrededores: magnitud 2.0 o mayor, últimos 30 días. Costa Rica no publica un catálogo sísmico abierto en tiempo real (la RSN de la UCR solo tiene boletines mensuales y un catálogo histórico descargable); el USGS cubre el país con su red mundial. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+: ubicación, profundidad y magnitud.", opacity: 1 },
+        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y Panamá: magnitud 2.0 o mayor, últimos 30 días. Ni la RSN de la UCR (boletines mensuales y catálogo histórico descargable) ni el Instituto de Geociencias de la Universidad de Panamá publican un catálogo abierto en tiempo real con API propia; el USGS cubre ambos países con su red mundial, en un único formato. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+ en Costa Rica y Panamá: ubicación, profundidad y magnitud.", opacity: 1 },
+        { key: "redincendio", tech: "Focos de calor de NASA FIRMS (LANCE), combinando VIIRS (375 m, más sensible a fuegos pequeños y de noche) y MODIS (1 km), últimos 2 días, en Costa Rica y Panamá. Cada foco trae potencia radiativa (FRP, en MW) y nivel de confianza de la detección. Requiere una llave gratuita de NASA, sin costo.", type: "ext", icon: "flame", src: "firms", pane: "redincendio", name: "Focos de calor (2 días)", desc: "Focos de calor recientes en Costa Rica y Panamá: potencia, confianza y si se detectó de día o de noche.", opacity: 1 },
       ],
     },
     {
@@ -737,12 +768,6 @@
       return L.tileLayer(url, {
         pane: "clima", maxNativeZoom: def.level, maxZoom: 16, opacity: def.opacity, attribution: GIBS_ATTR,
         className: "imagen-suave", errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
-      });
-    }
-    if (def.type === "fires") {
-      return L.tileLayer.wms("https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi", {
-        pane: "clima", layers: "VIIRS_NOAA20_Thermal_Anomalies_375m_All", format: "image/png", transparent: true,
-        version: "1.3.0", TIME: yesterdayUTC(), attribution: GIBS_ATTR, opacity: def.opacity,
       });
     }
     return null;

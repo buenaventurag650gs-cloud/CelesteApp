@@ -15,5 +15,9 @@
   // Se deja encendida la dirección vieja (workers.dev) unos días. Cuando todo esté verificado,
   // cambiar a false y volver a publicar para apagarla.
   "workers_dev": true,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Sin esto, el build de Cloudflare de cualquier rama que no sea "main" falla: intenta hacer un
+  // despliegue de vista previa ("npx wrangler preview") y ese comando exige este bloque, aunque
+  // esté vacío. No cambia nada del sitio en producción (esa usa "npx wrangler deploy").
+  "previews": {}
 }

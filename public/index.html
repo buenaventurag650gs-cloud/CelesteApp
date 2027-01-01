@@ -64,10 +64,16 @@
         </details>
       </section>
       <section id="enePanel" class="ene-panel" hidden>
-        <p class="idx-lead">Lo que está generando cada planta de Costa Rica en esta hora, y qué tan llenos están los embalses que mueven la electricidad de la región. Toca una planta o un embalse para ubicarlo en el mapa.</p>
+        <p class="idx-lead">Lo que está generando cada planta de Costa Rica y de Panamá, y qué tan llenos están los embalses que mueven la electricidad de la región. Toca una planta o un embalse para ubicarlo en el mapa.</p>
         <p class="stamp" id="eneStatus"></p>
+        <div class="ene-block" id="eneBloqueSistema" hidden>
+          <h3>El sistema de Panamá ahora</h3>
+          <div id="eneSistema"></div>
+          <p class="ene-nota">Costa Rica no aparece aquí porque el CENCE no publica su demanda en vivo: solo da la generación de cada planta, por hora.</p>
+        </div>
         <div class="ene-block">
           <h3>Generando ahora <span class="ene-total" id="eneTotal"></span></h3>
+          <div class="ene-chips" id="eneChipsPais"></div>
           <div class="ene-chips" id="eneChips"></div>
           <div id="eneSortPlantas"></div>
           <ul class="ene-lista ene-click" id="eneListaPlantas"></ul>
@@ -81,7 +87,9 @@
         </div>
         <details class="about">
           <summary>Fuentes y avisos de Energía</summary>
-          <p>Costa Rica: Boletín Intra-Diario del CENCE (ICE), generación por planta y nivel de los embalses de Arenal, Cachí, Pirrís y Reventazón. Panamá: niveles de las 15 centrales hidroeléctricas del IMHPA, con su mínimo y máximo de operación. Las ubicaciones de plantas y embalses vienen de OpenStreetMap, no de esas fuentes: marcan la central y pueden no coincidir exactamente con la presa.</p>
+          <p><b>Costa Rica:</b> Boletín Intra-Diario del CENCE (ICE), con la generación de cada planta en la última hora publicada (MWh) y el nivel de los embalses de Arenal, Cachí, Pirrís y Reventazón. Son lecturas del SCADA del DOCSE, no medición comercial.</p>
+          <p><b>Panamá:</b> Sistema de Información en Tiempo Real (SITR) del Centro Nacional de Despacho, de ETESA: generación de cada unidad en MW, demanda, intercambio, reserva, frecuencia y 38 embalses con su mínimo y máximo de operación.</p>
+          <p>Los números de los dos países no se suman entre sí: Costa Rica da energía de una hora ya cerrada (MWh) y Panamá da potencia de este instante (MW). Las ubicaciones de plantas y embalses vienen de OpenStreetMap, no de esas fuentes: marcan la central y pueden no coincidir exactamente con la presa.</p>
         </details>
       </section>
       <p class="hint">Fuentes oficiales y, con sangría, sus mapas derivados. Toca <span class="info-dot">i</span> para la explicación técnica de cada capa.</p>
@@ -154,6 +162,8 @@
   <script src="/red.js"></script>
   <script src="/panama.js"></script>
   <script src="/energia.js"></script>
+  <script src="/aire.js"></script>
+  <script src="/mar.js"></script>
   <script src="/avisos.js"></script>
   <script src="/indice.js"></script>
 </body>
