@@ -1050,6 +1050,7 @@
     $("#idxPanel").hidden = !on;
     $("#idxTimeline").hidden = !on || !steps[NOW_I];
     if (on) {
+      if (C.setEnergiaActive) C.setEnergiaActive(false);
       if (!steps[NOW_I] || Date.now() - computedAt > 10 * 60000) run();
       else show(cur);
       // Pide la ubicación (el navegador pregunta solo la primera vez)
@@ -1061,6 +1062,7 @@
     }
     scheduleRefresh();
   }
+  C.setIndiceActive = setActive;
   document.querySelectorAll("[data-indice-btn]").forEach((b) => b.addEventListener("click", () => {
     setActive(!active);
     if (active && window.innerWidth < 820) $("#panel").classList.add("open");
