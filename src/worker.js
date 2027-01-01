@@ -51,6 +51,8 @@ export default {
       if (url.pathname === "/api/avisos") return avisos(ctx);
       if (url.pathname === "/api/energia/cr") return energiaCR(ctx);
       if (url.pathname === "/api/energia/panama") return energiaPA(ctx);
+      if (url.pathname === "/api/aire") return aireGrid(ctx);
+      if (url.pathname === "/api/mar") return marGrid(ctx);
       if (url.pathname === "/api/sismos") return sismos(ctx);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
@@ -352,6 +354,144 @@ async function modelGrid(ctx) {
     v[name] = arr;
   });
   const res = json({ lats, lons, times, vars: v, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
+// ---------- Calidad del aire ----------
+// Modelo CAMS del servicio europeo Copernicus, servido por Open-Meteo. Se pide sobre la misma
+// rejilla que el modelo del índice. Es un modelo, no estaciones en tierra: da una idea continua
+// de todo el territorio, pero no sustituye una medición oficial en un punto.
+const AIRE_VARS = ["pm2_5", "pm10", "ozone", "nitrogen_dioxide", "sulphur_dioxide", "carbon_monoxide", "dust", "uv_index"];
+
+async function aireGrid(ctx) {
+  const hourKey = new Date().toISOString().slice(0, 13);
+  const cache = caches.default;
+  const key = new Request(`https://celeste.cache/aire/v1/${hourKey}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  const g = MODEL_GRID;
+  const lats = [], lons = [];
+  for (let la = g.lat0; la <= g.lat1 + 1e-9; la += g.step) lats.push(+la.toFixed(3));
+  for (let lo = g.lon0; lo <= g.lon1 + 1e-9; lo += g.step) lons.push(+lo.toFixed(3));
+  const pts = [];
+  lats.forEach((la) => lons.forEach((lo) => pts.push([la, lo])));
+
+  const chunks = [];
+  for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+  const results = await Promise.all(chunks.map(async (c) => {
+    const q = new URLSearchParams({
+      latitude: c.map((p) => p[0]).join(","),
+      longitude: c.map((p) => p[1]).join(","),
+      current: AIRE_VARS.join(","),
+      timezone: "GMT",
+    });
+    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}`);
+    if (!r.ok) throw new Error(`aire ${r.status}`);
+    const j = await r.json();
+    return Array.isArray(j) ? j : [j];
+  }));
+  const all = results.flat();
+  if (all.length !== pts.length) return json({ error: "Respuesta incompleta del modelo de aire." }, 502);
+
+  const ny = lats.length, nx = lons.length;
+  const vars = {};
+  AIRE_VARS.forEach((name) => {
+    const arr = new Array(ny * nx);
+    all.forEach((p, idx) => {
+      const v = p.current ? p.current[name] : null;
+      arr[idx] = v == null ? null : Math.round(v * 10) / 10;
+    });
+    vars[name] = arr;
+  });
+  const hora = (all[0] && all[0].current && all[0].current.time) || null;
+  const res = json({ lats, lons, vars, hora, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
+// ---------- Mar ----------
+// Modelos de oleaje globales servidos por Open-Meteo. Sobre tierra devuelven nulo, así que la
+// superficie queda recortada a la costa sin que haya que enmascararla.
+// Aparte de la rejilla se piden las mareas de cuatro puertos, dos en cada océano: el nivel del
+// mar no tiene sentido como mapa (sube y baja casi igual en toda la costa) pero sí como curva.
+const MAR_VARS = ["wave_height", "wave_period", "wave_direction", "swell_wave_height", "ocean_current_velocity"];
+const PUERTOS = [
+  { nombre: "Puntarenas", pais: "Costa Rica", mar: "Pacífico", lat: 9.976, lon: -84.838 },
+  { nombre: "Limón", pais: "Costa Rica", mar: "Caribe", lat: 9.99, lon: -83.03 },
+  { nombre: "Ciudad de Panamá", pais: "Panamá", mar: "Pacífico", lat: 8.93, lon: -79.55 },
+  { nombre: "Colón", pais: "Panamá", mar: "Caribe", lat: 9.37, lon: -79.9 },
+];
+
+async function marGrid(ctx) {
+  const hourKey = new Date().toISOString().slice(0, 13);
+  const cache = caches.default;
+  const key = new Request(`https://celeste.cache/mar/v1/${hourKey}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  const g = MODEL_GRID;
+  const lats = [], lons = [];
+  for (let la = g.lat0; la <= g.lat1 + 1e-9; la += g.step) lats.push(+la.toFixed(3));
+  for (let lo = g.lon0; lo <= g.lon1 + 1e-9; lo += g.step) lons.push(+lo.toFixed(3));
+  const pts = [];
+  lats.forEach((la) => lons.forEach((lo) => pts.push([la, lo])));
+
+  const chunks = [];
+  for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+  const [rejilla, mareas] = await Promise.all([
+    Promise.all(chunks.map(async (c) => {
+      const q = new URLSearchParams({
+        latitude: c.map((p) => p[0]).join(","),
+        longitude: c.map((p) => p[1]).join(","),
+        current: MAR_VARS.join(","),
+        timezone: "GMT",
+      });
+      const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?${q}`);
+      if (!r.ok) throw new Error(`mar ${r.status}`);
+      const j = await r.json();
+      return Array.isArray(j) ? j : [j];
+    })),
+    (async () => {
+      const q = new URLSearchParams({
+        latitude: PUERTOS.map((p) => p.lat).join(","),
+        longitude: PUERTOS.map((p) => p.lon).join(","),
+        hourly: "sea_level_height_msl",
+        past_hours: "6",
+        forecast_hours: "42",
+        timezone: "GMT",
+        timeformat: "unixtime",
+      });
+      const r = await fetch(`https://marine-api.open-meteo.com/v1/marine?${q}`);
+      if (!r.ok) return [];
+      const j = await r.json();
+      const arr = Array.isArray(j) ? j : [j];
+      return PUERTOS.map((p, i) => {
+        const h = arr[i] && arr[i].hourly;
+        if (!h) return null;
+        const nivel = (h.sea_level_height_msl || []).map((v) => (v == null ? null : Math.round(v * 100) / 100));
+        if (!nivel.some((v) => v != null)) return null;
+        return { ...p, t: h.time || [], nivel };
+      }).filter(Boolean);
+    })(),
+  ]);
+
+  const all = rejilla.flat();
+  if (all.length !== pts.length) return json({ error: "Respuesta incompleta del modelo de oleaje." }, 502);
+
+  const ny = lats.length, nx = lons.length;
+  const vars = {};
+  MAR_VARS.forEach((name) => {
+    const arr = new Array(ny * nx);
+    all.forEach((p, idx) => {
+      const v = p.current ? p.current[name] : null;
+      arr[idx] = v == null ? null : Math.round(v * 100) / 100;
+    });
+    vars[name] = arr;
+  });
+  const hora = (all[0] && all[0].current && all[0].current.time) || null;
+  const res = json({ lats, lons, vars, mareas, hora, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
