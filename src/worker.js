@@ -54,6 +54,7 @@ export default {
       if (url.pathname === "/api/aire") return aireGrid(ctx);
       if (url.pathname === "/api/mar") return marGrid(ctx);
       if (url.pathname === "/api/sismos") return sismos(ctx);
+      if (url.pathname === "/api/incendios") return incendios(ctx, env);
       if (url.pathname === "/api/lugar") return placeName(url, ctx);
       if (url.pathname === "/api/salud") return json({ ok: true, hora: new Date().toISOString() });
     } catch (err) {
@@ -1134,10 +1135,11 @@ async function avisos(ctx) {
 // ---------- Sismos ----------
 
 // Servicio FDSN de eventos del USGS: catálogo mundial, dominio público, sin llave de acceso.
-// Costa Rica no publica un catálogo sísmico abierto con API propia (la RSN de la UCR solo tiene
-// catálogo histórico descargable y boletines mensuales en PDF); el USGS sí cubre el país en vivo.
+// Ni Costa Rica (RSN-UCR: solo boletines mensuales en PDF y catálogo histórico descargable) ni
+// Panamá (Instituto de Geociencias-UP) publican un catálogo sísmico abierto en tiempo real con
+// API propia; el USGS cubre ambos países en vivo con su red mundial, con un único formato.
 async function sismos(ctx) {
-  return cachedJSON("https://celeste.cache/sismos", 300, ctx, async () => {
+  return cachedJSON("https://celeste.cache/sismos/v2", 300, ctx, async () => {
     const dias = 30;
     const fin = new Date();
     const inicio = new Date(fin.getTime() - dias * 86400000);
@@ -1145,8 +1147,8 @@ async function sismos(ctx) {
       format: "geojson",
       starttime: inicio.toISOString().slice(0, 19),
       endtime: fin.toISOString().slice(0, 19),
-      // Caja un poco más ancha que el país, para no perder sismos cerca de la frontera o en el mar
-      minlatitude: "7.3", maxlatitude: "11.5", minlongitude: "-86.8", maxlongitude: "-81.8",
+      // Caja que cubre Costa Rica y Panamá completos, con margen hacia el mar y las fronteras
+      minlatitude: "6", maxlatitude: "12", minlongitude: "-87", maxlongitude: "-76",
       minmagnitude: "2.0",
       orderby: "time",
     });
@@ -1162,7 +1164,7 @@ async function sismos(ctx) {
         return {
           id: f.id, mag: p.mag, tipoMag: p.magType, lugar: p.place, hora: p.time,
           lon, lat, prof, // profundidad en km
-          sentido: p.felt,      // reportes de "¿lo sintió?" recibidos por el USGS (casi siempre null en CR)
+          sentido: p.felt,      // reportes de "¿lo sintió?" recibidos por el USGS (casi siempre null en la región)
           alerta: p.alert,      // alerta PAGER de impacto (null si no aplica)
           tsunami: p.tsunami === 1,
           revisado: p.status === "reviewed",
@@ -1171,6 +1173,67 @@ async function sismos(ctx) {
       }),
     };
   });
+}
+
+// NASA FIRMS (LANCE): focos de calor detectados por los satélites VIIRS (375 m, más sensible a
+// fuegos pequeños y mejor de noche) y MODIS (1 km, con más años de historial). Cada satélite pasa
+// varias veces al día; se combinan las dos fuentes para no perder detecciones de una sola pasada.
+// Requiere una MAP_KEY gratuita (variable de entorno FIRMS_MAP_KEY), pedida una sola vez en
+// firms.modaps.eosdis.nasa.gov/api/map_key — sin costo, hasta 5000 consultas cada 10 minutos.
+async function incendios(ctx, env) {
+  return cachedJSON("https://celeste.cache/incendios/v1", 900, ctx, async () => {
+    const key = env.FIRMS_MAP_KEY;
+    if (!key) return { incendios: [], error: "Falta configurar FIRMS_MAP_KEY." };
+    const bbox = "-87,6,-76,12"; // Costa Rica y Panamá, con el mismo margen que los sismos
+    const dias = 2; // focos activos recientes, no un historial largo
+    const fuentes = ["VIIRS_SNPP_NRT", "MODIS_NRT"];
+    const listas = await Promise.all(
+      fuentes.map(async (fuente) => {
+        const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${key}/${fuente}/${bbox}/${dias}`;
+        const r = await fetch(url);
+        if (!r.ok) return [];
+        const texto = await r.text();
+        const filas = texto.trim().split("\n");
+        if (filas.length < 2 || !filas[0].startsWith("latitude")) return []; // CSV de error, no de datos
+        const cabecera = filas[0].split(",");
+        return filas.slice(1).map((linea) => {
+          const valores = linea.split(",");
+          const f = {};
+          cabecera.forEach((c, i) => (f[c] = valores[i]));
+          return focoFIRMS(f, fuente);
+        });
+      })
+    );
+    return { incendios: listas.flat() };
+  });
+}
+
+// Normaliza un foco de VIIRS o MODIS a un formato común. La confianza viene en escalas distintas
+// según el sensor: VIIRS la da como letra (l/n/h = baja/nominal/alta); MODIS, como número 0-100.
+function focoFIRMS(f, fuente) {
+  const lat = parseFloat(f.latitude), lon = parseFloat(f.longitude);
+  const frp = parseFloat(f.frp); // potencia radiativa del fuego, en megavatios: a más MW, fuego más intenso o más grande
+  let confianza;
+  if (f.confidence === "l" || f.confidence === "n" || f.confidence === "h") {
+    confianza = { l: "baja", n: "media", h: "alta" }[f.confidence];
+  } else {
+    const c = parseFloat(f.confidence);
+    confianza = c >= 80 ? "alta" : c >= 50 ? "media" : "baja";
+  }
+  let hora = null;
+  if (f.acq_date && f.acq_time) {
+    const hhmm = String(f.acq_time).padStart(4, "0");
+    hora = Date.parse(`${f.acq_date}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}:00Z`);
+  }
+  return {
+    lat, lon,
+    frp: Number.isFinite(frp) ? frp : null,
+    confianza,
+    instrumento: fuente.startsWith("VIIRS") ? "VIIRS" : "MODIS",
+    satelite: f.satellite,
+    hora,
+    diaNoche: f.daynight === "D" ? "día" : f.daynight === "N" ? "noche" : null,
+  };
 }
 
 // ---------- Acceso ----------

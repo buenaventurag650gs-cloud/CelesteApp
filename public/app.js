@@ -39,10 +39,6 @@
   function isToday(date) {
     return date.toLocaleDateString("es-CR", { timeZone: TZ }) === new Date().toLocaleDateString("es-CR", { timeZone: TZ });
   }
-  function yesterdayUTC() {
-    return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  }
-
   // Web Mercator
   const R = 6378137;
   const merc = (lat, lng) => [(lng * Math.PI / 180) * R, Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI / 180) / 2)) * R];
@@ -422,6 +418,7 @@
     snit: { name: "SNIT", cc: "CR", cls: "src-cr", title: "Sistema Nacional de Información Territorial (nodo IMN)" },
     awc: { name: "AWC", cc: "", cls: "src-nasa", title: "Aviation Weather Center (NOAA): reportes METAR de los aeropuertos" },
     usgs: { name: "USGS", cc: "", cls: "src-nasa", title: "United States Geological Survey: catálogo mundial de sismos" },
+    firms: { name: "FIRMS", cc: "", cls: "src-nasa", title: "NASA FIRMS (LANCE): focos de calor de los satélites VIIRS y MODIS" },
     cence: { name: "CENCE", cc: "CR", cls: "src-cr", title: "Centro Nacional de Control de Energía (ICE): Boletín Intra-Diario del sistema eléctrico" },
     cnd: { name: "CND", cc: "PA", cls: "src-pa", title: "Centro Nacional de Despacho (ETESA): Sistema de Información en Tiempo Real del sistema eléctrico de Panamá" },
     copernicus: { name: "Copernicus", cc: "EU", cls: "src-eu", title: "Servicio europeo Copernicus, modelo CAMS de composición de la atmósfera" },
@@ -496,7 +493,6 @@
         { key: "lst", tech: "MODIS Terra, temperatura de la superficie de día, compuesto de 8 días a 1 km.", type: "field", icon: "thermo", src: "nasa", id: "MODIS_Terra_L3_Land_Surface_Temp_8Day_Day", name: "Temperatura del suelo de día", desc: "MODIS, promedio de 8 días. Muestra islas de calor.", opacity: 0.75, pal: "lst", srcWidth: 860, sigma: 1.4 },
         { key: "ndvi", tech: "VIIRS SNPP, índice de vegetación (NDVI) de 16 días a 500 m.", type: "field", icon: "leaf", src: "nasa", id: "VIIRS_SNPP_L3_NDVI_16Day", name: "Verdor de la vegetación", desc: "VIIRS, 16 días. Bajo en zonas secas o deforestadas.", opacity: 0.75, pal: "ndvi", srcWidth: 860, sigma: 1.4 },
         { key: "aod", tech: "MODIS MAIAC, espesor óptico de aerosoles a 550 nm, diario.", type: "field", icon: "dust", src: "nasa", id: "MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth", name: "Partículas en el aire", desc: "MODIS, diaria. Humo, polvo y contaminación.", opacity: 0.75, pal: "aod", srcWidth: 680, sigma: 2 },
-        { key: "fires", tech: "VIIRS NOAA-20, anomalías térmicas de 375 m detectadas el día anterior.", type: "fires", icon: "flame", src: "nasa", name: "Focos de incendio", desc: "VIIRS, focos detectados ayer.", opacity: 1 },
       ],
     },
     {
@@ -531,7 +527,8 @@
       icon: "quake",
       more: true,
       layers: [
-        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y alrededores: magnitud 2.0 o mayor, últimos 30 días. Costa Rica no publica un catálogo sísmico abierto en tiempo real (la RSN de la UCR solo tiene boletines mensuales y un catálogo histórico descargable); el USGS cubre el país con su red mundial. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+: ubicación, profundidad y magnitud.", opacity: 1 },
+        { key: "redsismo", tech: "Catálogo de eventos del USGS (servicio FDSN), filtrado a Costa Rica y Panamá: magnitud 2.0 o mayor, últimos 30 días. Ni la RSN de la UCR (boletines mensuales y catálogo histórico descargable) ni el Instituto de Geociencias de la Universidad de Panamá publican un catálogo abierto en tiempo real con API propia; el USGS cubre ambos países con su red mundial, en un único formato. Dato de dominio público, sin llave de acceso.", type: "ext", icon: "quake", src: "usgs", pane: "redsismo", name: "Sismos (30 días)", desc: "Sismos recientes de magnitud 2.0+ en Costa Rica y Panamá: ubicación, profundidad y magnitud.", opacity: 1 },
+        { key: "redincendio", tech: "Focos de calor de NASA FIRMS (LANCE), combinando VIIRS (375 m, más sensible a fuegos pequeños y de noche) y MODIS (1 km), últimos 2 días, en Costa Rica y Panamá. Cada foco trae potencia radiativa (FRP, en MW) y nivel de confianza de la detección. Requiere una llave gratuita de NASA, sin costo.", type: "ext", icon: "flame", src: "firms", pane: "redincendio", name: "Focos de calor (2 días)", desc: "Focos de calor recientes en Costa Rica y Panamá: potencia, confianza y si se detectó de día o de noche.", opacity: 1 },
       ],
     },
     {
@@ -771,12 +768,6 @@
       return L.tileLayer(url, {
         pane: "clima", maxNativeZoom: def.level, maxZoom: 16, opacity: def.opacity, attribution: GIBS_ATTR,
         className: "imagen-suave", errorTileUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
-      });
-    }
-    if (def.type === "fires") {
-      return L.tileLayer.wms("https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi", {
-        pane: "clima", layers: "VIIRS_NOAA20_Thermal_Anomalies_375m_All", format: "image/png", transparent: true,
-        version: "1.3.0", TIME: yesterdayUTC(), attribution: GIBS_ATTR, opacity: def.opacity,
       });
     }
     return null;
