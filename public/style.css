@@ -493,6 +493,9 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .ene-click li b { margin-left: auto; font-variant-numeric: tabular-nums; }
 .ene-click li .aviso-sub { color: var(--muted); font-size: .76rem; flex: 0 0 auto; }
 .ene-chips + .ene-chips { margin-top: -2px; }
+.ene-leyenda { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 8px; font-size: 11.5px; color: var(--muted); }
+.ene-leyenda-item { display: flex; align-items: center; gap: 4px; }
+.ene-leyenda-nota { margin: -4px 0 8px; font-size: .76rem; line-height: 1.35; color: var(--muted); }
 /* Estado del sistema: tarjetas y curva de 24 h */
 .ene-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin: 2px 0 8px; }
 .ene-tile { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: var(--card-solid); }
@@ -524,6 +527,9 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .mar-ahora { fill: var(--ink); }
 .modo-energia #layerGroups, .modo-energia .panel-body > .hint { display: none; }
 .modo-energia .capa-datos { display: none; }
+/* El pane del Índice CELESTE y el de sus nubes no llevan la clase capa-datos (la necesitan seguir
+   mostrando en modo Índice), así que se ocultan aquí por su nombre de pane. */
+.modo-energia .leaflet-indice-pane, .modo-energia .leaflet-idxnubes-pane, .modo-energia .leaflet-referencia-pane { display: none !important; }
 .modo-energia .leaflet-energia-pane { display: block !important; }
 .modo-energia #timeline, .modo-energia #tdock, .modo-energia #estTimeline { display: none !important; }
 

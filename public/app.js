@@ -385,7 +385,7 @@
   const GIBS_WMTS = (id, level) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${id}/default/default/GoogleMapsCompatible_Level${level}/{z}/{y}/{x}.png`;
 
   // Área de las capas de datos: Costa Rica con mar alrededor
-  const FIELD_AREA = [4.8, -90.5, 13.8, -78.5];
+  const FIELD_AREA = [4.8, -90.5, 13.8, -76.5]; // cubre CR y Panamá completos (antes -78.5 cortaba el oriente de Panamá)
 
   // Iconos por tipo de capa (trazo, 24×24)
   const ICONS = {
@@ -435,7 +435,7 @@
     if (k >= 235) return 0;
     return Math.min(72, 1.1183e11 * Math.exp(-3.6382e-2 * Math.pow(k, 1.2))) * Math.min(1, (235 - k) / 7);
   };
-  const CR_AREA = [7.4, -86.8, 11.8, -81.8];
+  const CR_AREA = [7.0, -86.8, 11.8, -76.5]; // CR + Panamá completo (antes cortaba Panamá en -81.8)
 
   // Jerarquía: categoría (tipo de dato) → capa oficial (dato crudo, con su fuente) → capas derivadas.
   // idx: la capa entra en el índice CELESTE. time: la capa tiene fila en la línea de tiempo.
@@ -454,9 +454,6 @@
       layers: [
         {
           key: "redimn", tech: "153 estaciones automáticas del IMN: tablas horarias de lluvia, temperatura, viento, presión y radiación (datos preliminares, sin control de calidad). Área de influencia: polígonos de Thiessen limitados a 25 km. 46 ubicaciones son aproximadas (por nombre y cantón), porque el IMN no publica coordenadas.", type: "ext", icon: "station", src: "imn", idx: true, time: true, pane: "redimn", name: "Estaciones automáticas", desc: "Las 153 estaciones: ubicación, área de influencia y todo lo que reportan cada hora.", opacity: 1,
-          children: [
-            { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida, en Costa Rica y Panamá. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones de Costa Rica y Panamá, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
-          ],
         },
         { key: "redaero", tech: "Observaciones aeronáuticas (METAR) de los aeropuertos de Costa Rica y Panamá, publicadas cada hora por el Aviation Weather Center de la NOAA. Trae temperatura, punto de rocío, viento sostenido y ráfaga, visibilidad horizontal, presión reducida al nivel del mar (QNH), nubosidad con la altura de la base y fenómeno de tiempo presente. La humedad relativa se calcula con la fórmula de Magnus a partir de la temperatura y el punto de rocío. Datos de dominio público del gobierno de Estados Unidos.", type: "ext", icon: "plane", src: "awc", pane: "redaero", name: "Aeropuertos (METAR)", desc: "Viento, ráfaga, humedad, visibilidad, nubosidad y presión en cada aeropuerto de Costa Rica y Panamá, cada hora.", opacity: 1 },
         { key: "redpa", tech: "Estaciones satelitales del IMHPA, red nacional de Panamá. Lluvia cada 15 min agregada a horas (se corrige la hora local UTC−5); además temperatura, humedad, viento, ráfaga, presión, radiación y niveles de ríos y embalses. Uso con cita de la fuente (Ley 209 de 2021).", type: "ext", icon: "station", src: "imhpa", idx: true, time: true, pane: "redpa", name: "Estaciones de Panamá", desc: "Red nacional del IMHPA: lluvia por hora, temperatura, humedad, viento, presión y niveles de ríos en todo Panamá.", opacity: 1,
@@ -466,6 +463,9 @@
             { key: "acumpa30", tech: "Igual que las anteriores, sumando los 30 días que guarda el IMHPA. Las estaciones con menos registro se dibujan punteadas porque su total queda corto.", type: "ext", icon: "drop", from: ["imhpa"], pane: "acumpa", name: "Lluvia de 30 días", desc: "Lo acumulado en el último mes: sirve para ver sequía o exceso de lluvia.", opacity: 1, noOpacity: true },
           ],
         },
+        // Combina IMN (Costa Rica) + IMHPA (Panamá): no es de un solo país, así que va
+        // aparte de redimn/redpa en vez de anidada bajo una de las dos redes.
+        { key: "estaciones", tech: "Superficie derivada: interpolación gaussiana (núcleo 10 km, alcance 28 km) de la lluvia horaria del IMN y del IMHPA, de −6 h a la última hora medida, en Costa Rica y Panamá. Pronóstico a +6 h: modelo Open-Meteo × sesgo local log(medido/modelo) de las últimas 3 h (núcleo 25 km), mezclado con persistencia en las primeras 2 h. La línea punteada marca dónde hay estaciones cerca.", type: "ext", icon: "surface", from: ["imn", "imhpa"], idx: true, time: true, pane: "estaciones", name: "Lluvia hora a hora ±6 h", desc: "Lo medido en las estaciones de Costa Rica y Panamá, interpolado a una superficie continua, y su pronóstico corregido.", opacity: 0.85 },
       ],
     },
     {
@@ -475,7 +475,7 @@
         {
           key: "ir", tech: "GOES-Este ABI banda 13 (10,3 µm): temperatura de brillo de los topes de nube, cada 10 min con ~20 min de retraso, vía NASA GIBS.", short: "GOES IR", type: "tiles", icon: "cloud", src: "noaa", time: true, tStep: 10, window: 6.5, id: "GOES-East_ABI_Band13_Clean_Infrared", level: 6, name: "Nubes por temperatura (GOES-Este)", desc: "Infrarrojo cada 10 minutos. Los topes más fríos son las tormentas más altas.", opacity: 0.7,
           children: [
-            { key: "goesrain", tech: "Capa derivada con el auto-estimador de Vicente et al. (1998): R = 1,1183·10¹¹·exp(−3,6382·10⁻²·T^1,2), con T en kelvin; solo topes por debajo de −38 °C (transición hasta −45 °C), tope de 72 mm/h. Sobreestima bajo yunques de cirros: en el índice se ajusta con las estaciones.", type: "field", icon: "drop", from: ["noaa"], idx: true, time: true, tStep: 10, window: 6.5, id: "GOES-East_ABI_Band13_Clean_Infrared", tileLevel: 6, level: 6, conv: goesRain, area: CR_AREA, short: "GOES lluvia", name: "Lluvia estimada por nubes frías", desc: "Se deriva de la temperatura de los topes: más fríos, lluvia más intensa. Cubre todo el país; es la estimación más gruesa.", opacity: 0.75, pal: "rain", srcWidth: 330, sigma: 2.4 },
+            { key: "goesrain", tech: "Capa derivada con el auto-estimador de Vicente et al. (1998): R = 1,1183·10¹¹·exp(−3,6382·10⁻²·T^1,2), con T en kelvin; solo topes por debajo de −38 °C (transición hasta −45 °C), tope de 72 mm/h. Sobreestima bajo yunques de cirros: en el índice se ajusta con las estaciones.", type: "field", icon: "drop", from: ["noaa"], idx: true, time: true, tStep: 10, window: 6.5, id: "GOES-East_ABI_Band13_Clean_Infrared", tileLevel: 6, level: 6, conv: goesRain, area: CR_AREA, short: "GOES lluvia", name: "Lluvia estimada por nubes frías", desc: "Se deriva de la temperatura de los topes: más fríos, lluvia más intensa. Cubre Costa Rica y Panamá completos; es la estimación más gruesa.", opacity: 0.75, pal: "rain", srcWidth: 330, sigma: 2.4 },
           ],
         },
         { key: "imerg30", tech: "NASA GPM IMERG (corrida temprana), 0,1° cada 30 min con ~5 h de retraso. Combina sensores de microondas pasivas e infrarrojo calibrados.", short: "IMERG", type: "field", icon: "drop", src: "nasa", idx: true, time: true, tStep: 30, window: 12, id: "IMERG_Precipitation_Rate_30min", name: "Lluvia estimada IMERG", desc: "NASA, cada 30 minutos con unas 5 horas de retraso. Cubre todo el país y el mar.", opacity: 0.75, pal: "rain", srcWidth: 124, sigma: 6 },
@@ -718,7 +718,7 @@
       if (old?.layer && old.layer !== fr.layer) map.removeLayer(old.layer);
       if (!map.hasLayer(fr.layer)) fr.layer.addTo(map);
       fields.set(def.key, { grid: fr.grid, w: tgt.w, h: tgt.h, bbox: tgt.bbox, layer: fr.layer, def, time });
-      stamp.textContent = !fr.found ? "No hay datos sobre Costa Rica en esta imagen." : time ? `Imagen de las ${fmtHour.format(new Date(time))} (${ago(new Date(time))}). Usa la línea de tiempo para ver las anteriores.` : "Imagen más reciente disponible.";
+      stamp.textContent = !fr.found ? "No hay datos sobre esta zona en esta imagen." : time ? `Imagen de las ${fmtHour.format(new Date(time))} (${ago(new Date(time))}). Usa la línea de tiempo para ver las anteriores.` : "Imagen más reciente disponible.";
     } catch (err) {
       if (def._want === want) stamp.textContent = "No se pudo cargar esta imagen. Vuelve a intentarlo en unos minutos.";
     }
@@ -783,7 +783,7 @@
     const id = `chk-${def.key}`;
     const legend = def.pal ? legendHTML(PAL[def.pal]) : "";
     const tags = [
-      sub ? `<span class="tag tag-der" title="Mapa calculado a partir de ${def.from.map((f) => SOURCES[f].name).join(" y ")}">Derivado · ${def.from.map((f) => SOURCES[f].name).join(" + ")}</span>` : chip(def.src),
+      def.from ? `<span class="tag tag-der" title="Mapa calculado a partir de ${def.from.map((f) => SOURCES[f].name).join(" y ")}">Derivado · ${def.from.map((f) => SOURCES[f].name).join(" + ")}</span>` : chip(def.src),
       def.idx ? `<span class="tag tag-idx${def.idx === "pausa" ? " pausa" : ""}" title="${def.idx === "pausa" ? "Entra en el índice cuando su imagen esté al día" : "Entra en el índice CELESTE"}">${IDX_ICON}Índice</span>` : "",
       def.time ? '<span class="tag tag-time" title="Tiene línea de tiempo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></span>' : "",
     ].join("");
@@ -1123,6 +1123,7 @@
   }
 
   map.on("click", (e) => {
+    if (document.body.classList.contains("modo-energia")) return; // en Energía no hay pronóstico de punto
     const { lat, lng } = e.latlng;
     const req = ++pointReq;
     ptPlace = ""; ptElev = "";

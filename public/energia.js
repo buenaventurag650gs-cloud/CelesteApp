@@ -372,6 +372,9 @@
     $("#eneNotasPlantas", panel).innerHTML = lp.notas;
 
     const le = listaEmbalses();
+    $("#eneLeyendaEmbalses", panel).innerHTML = [...LLENADO].reverse().map((b) =>
+      `<span class="ene-leyenda-item"><span class="ene-punto" style="background:${b.color}"></span>${esc(b.txt)}</span>`
+    ).join("") + `<span class="ene-leyenda-item"><span class="ene-punto" style="background:#8aa6bd"></span>sin rango</span>`;
     $("#eneSortEmbalses", panel).innerHTML = segmento("embalses", [["pct", "Qué tan lleno"], ["nombre", "Nombre"]], ordenEmbalses);
     $("#eneListaEmbalses", panel).innerHTML = le.lista;
     $("#eneNotasEmbalses", panel).innerHTML = le.notas;
