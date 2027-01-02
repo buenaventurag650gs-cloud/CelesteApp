@@ -360,19 +360,46 @@ async function modelGrid(ctx) {
 }
 
 // ---------- Calidad del aire ----------
-// Modelo CAMS del servicio europeo Copernicus, servido por Open-Meteo. Se pide sobre la misma
-// rejilla que el modelo del índice. Es un modelo, no estaciones en tierra: da una idea continua
-// de todo el territorio, pero no sustituye una medición oficial en un punto.
+// Modelo CAMS del servicio europeo Copernicus, servido por Open-Meteo. Es un modelo, no estaciones
+// en tierra: da una idea continua de todo el territorio, pero no sustituye una medición oficial en
+// un punto. Rejilla propia (más fina que la del pronóstico de lluvia: 0,15° en vez de 0,3°) porque
+// aquí no hay que limitar las consultas por hora a las mismas que usa ese otro modelo.
+const AIRE_GRID = { lat0: 7.0, lat1: 11.4, lon0: -86.4, lon1: -77.0, step: 0.15 };
 const AIRE_VARS = ["pm2_5", "pm10", "ozone", "nitrogen_dioxide", "sulphur_dioxide", "carbon_monoxide", "dust", "uv_index"];
+// El UV sube con la altura (atmósfera más delgada filtra menos radiación): ~11% más por cada 1.000 m.
+// Es una regla de bolsillo citada en la literatura (varía 6-12%/km según estudio y época), no una ley
+// física exacta, así que se aplica solo al UV y no a los contaminantes.
+const UV_POR_KM = 0.11;
+
+// Elevación de cada punto de la rejilla (SRTM vía Open-Meteo): no cambia, así que se guarda un mes.
+async function elevacionGrid(lats, lons, ctx) {
+  const key = `https://celeste.cache/elevacion/aire/${AIRE_GRID.lat0},${AIRE_GRID.lon0},${AIRE_GRID.step}`;
+  const res = await cachedJSON(key, 2592000, ctx, async () => {
+    const pts = [];
+    lats.forEach((la) => lons.forEach((lo) => pts.push([la, lo])));
+    const chunks = [];
+    for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+    const results = await Promise.all(chunks.map(async (c) => {
+      const q = new URLSearchParams({ latitude: c.map((p) => p[0]).join(","), longitude: c.map((p) => p[1]).join(",") });
+      const r = await fetch(`https://api.open-meteo.com/v1/elevation?${q}`);
+      if (!r.ok) throw new Error(`elevación ${r.status}`);
+      const j = await r.json();
+      return j.elevation || [];
+    }));
+    return { elevation: results.flat() };
+  });
+  const data = await res.json();
+  return data.elevation;
+}
 
 async function aireGrid(ctx) {
   const hourKey = new Date().toISOString().slice(0, 13);
   const cache = caches.default;
-  const key = new Request(`https://celeste.cache/aire/v1/${hourKey}`);
+  const key = new Request(`https://celeste.cache/aire/v2/${hourKey}`);
   const hit = await cache.match(key);
   if (hit) return hit;
 
-  const g = MODEL_GRID;
+  const g = AIRE_GRID;
   const lats = [], lons = [];
   for (let la = g.lat0; la <= g.lat1 + 1e-9; la += g.step) lats.push(+la.toFixed(3));
   for (let lo = g.lon0; lo <= g.lon1 + 1e-9; lo += g.step) lons.push(+lo.toFixed(3));
@@ -381,18 +408,21 @@ async function aireGrid(ctx) {
 
   const chunks = [];
   for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
-  const results = await Promise.all(chunks.map(async (c) => {
-    const q = new URLSearchParams({
-      latitude: c.map((p) => p[0]).join(","),
-      longitude: c.map((p) => p[1]).join(","),
-      current: AIRE_VARS.join(","),
-      timezone: "GMT",
-    });
-    const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}`);
-    if (!r.ok) throw new Error(`aire ${r.status}`);
-    const j = await r.json();
-    return Array.isArray(j) ? j : [j];
-  }));
+  const [results, elevacion] = await Promise.all([
+    Promise.all(chunks.map(async (c) => {
+      const q = new URLSearchParams({
+        latitude: c.map((p) => p[0]).join(","),
+        longitude: c.map((p) => p[1]).join(","),
+        current: AIRE_VARS.join(","),
+        timezone: "GMT",
+      });
+      const r = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}`);
+      if (!r.ok) throw new Error(`aire ${r.status}`);
+      const j = await r.json();
+      return Array.isArray(j) ? j : [j];
+    })),
+    elevacionGrid(lats, lons, ctx).catch(() => null), // sin elevación no se corrige el UV, pero el resto de la capa sigue sirviendo
+  ]);
   const all = results.flat();
   if (all.length !== pts.length) return json({ error: "Respuesta incompleta del modelo de aire." }, 502);
 
@@ -401,13 +431,16 @@ async function aireGrid(ctx) {
   AIRE_VARS.forEach((name) => {
     const arr = new Array(ny * nx);
     all.forEach((p, idx) => {
-      const v = p.current ? p.current[name] : null;
+      let v = p.current ? p.current[name] : null;
+      if (v != null && name === "uv_index" && elevacion && elevacion[idx] != null) {
+        v *= 1 + UV_POR_KM * Math.max(0, elevacion[idx]) / 1000;
+      }
       arr[idx] = v == null ? null : Math.round(v * 10) / 10;
     });
     vars[name] = arr;
   });
   const hora = (all[0] && all[0].current && all[0].current.time) || null;
-  const res = json({ lats, lons, vars, hora, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
+  const res = json({ lats, lons, vars, hora, elevCorregida: !!elevacion, generado: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=1800" });
   ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }

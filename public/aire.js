@@ -1,13 +1,15 @@
-/* Calidad del aire de Costa Rica y Panamá.
+/* Calidad del aire y UV de Costa Rica y Panamá.
 
-   Viene del modelo CAMS del servicio europeo Copernicus, a través de Open-Meteo, sobre la misma
-   rejilla de 0,3° que usa el índice. Es un MODELO, no estaciones en tierra: da una idea continua
-   de todo el territorio (que ninguna red local puede dar hoy) pero no certifica el valor de un
-   punto. Costa Rica tiene siete estaciones nuevas del IMN y Panamá unas pocas del IMHPA; cuando
-   publiquen sus datos en vivo, esta capa será el relleno entre ellas, no su sustituto.
+   Viene del modelo CAMS del servicio europeo Copernicus, a través de Open-Meteo, sobre su propia
+   rejilla de 0,15° (unos 17 km; más fina que la del pronóstico de lluvia). Es un MODELO, no
+   estaciones en tierra: da una idea continua de todo el territorio (que ninguna red local puede
+   dar hoy) pero no certifica el valor de un punto. El UV, además, se corrige por la altura de
+   cada punto (el worker ya le suma el efecto de la elevación). Costa Rica tiene siete estaciones
+   nuevas del IMN y Panamá unas pocas del IMHPA; cuando publiquen sus datos en vivo, esta capa será
+   el relleno entre ellas, no su sustituto.
 
-   La rejilla del modelo es gruesa (unos 33 km), así que se interpola a una rejilla de dibujo con
-   resampleBBox y se suaviza antes de sacar las isobandas. */
+   Aun así la rejilla del modelo sigue siendo más gruesa que el dibujo final, así que se interpola
+   a una rejilla de dibujo con resampleBBox y se suaviza antes de sacar las isobandas. */
 (function () {
   const C = window.Celeste;
   const map = C.map, $ = C.$;
