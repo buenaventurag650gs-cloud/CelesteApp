@@ -294,6 +294,7 @@
     return `<div class="pop">
       <div class="pop-head">${ICON_IMN}<div><b>${esc(site.n)}</b><div class="pop-meta">IMN · ${esc(site.region || "Costa Rica")} · <span class="st st-${site.status}">${st}</span></div></div></div>
       ${rows}
+      <div class="pop-pron" data-lat="${site.lat}" data-lon="${site.lon}"></div>
       <div class="pop-foot">Área de influencia: ${C.fmtNum.format(site.area)} km² · ${site.approx ? "ubicación aproximada (el IMN no publica coordenadas; se ubicó por nombre y cantón)" : `${site.lat0.toFixed(4)}, ${site.lon0.toFixed(4)}`}<br>Datos preliminares del IMN, sin control de calidad.</div>
     </div>`;
   }
@@ -427,6 +428,7 @@
       <div class="pop-time">Dato de ${fmtTime(s.rows.length ? s.rows[0][0] : s.time)}</div>
       <table class="pop-vals">${rows}</table>
       ${s.id ? `<div class="pop-ficha" data-est="${esc(s.id)}"></div>` : ""}
+      <div class="pop-pron" data-lat="${s.lat}" data-lon="${s.lon}"></div>
       <div class="pop-foot">Área de influencia: ${C.fmtNum.format(s.area)} km²${s.dCR != null && s.dCR < 40 ? ` · a ${C.fmtNum.format(s.dCR)} km de Costa Rica` : ""}<br>Fuente: IMHPA (Ley 209 de 2021).</div></div>`;
   }
   // ----- Tendencia de los ríos -----

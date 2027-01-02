@@ -458,7 +458,9 @@ body.tl-apiladas #timeline { bottom: 116px; }
 .rio-svg { display: block; width: 100%; height: auto; margin: .5rem 0 0; }
 
 /* Ficha de estación: el último mes */
-.pop-ficha { margin: .5rem 0 0; }
+.pop-ficha, .pop-pron { margin: .5rem 0 0; }
+.pop-pron .value-row + .value-row { margin-top: 6px; }
+.pop-pron .chart-title { margin-top: 10px; }
 .ficha-btn { font: 600 .8rem/1 var(--font); color: #173247; background: #eef3f7; border: 1px solid #cfdae3; border-radius: 6px; padding: .4rem .6rem; cursor: pointer; }
 .ficha-btn:hover { background: #e3ebf2; }
 .ficha-btn[disabled] { opacity: .6; cursor: default; }

@@ -440,4 +440,45 @@
     [[0, "−6 h"], [6, "Última"], [12, "+6 h"]].forEach(([i, t]) => { g += `<text x="${PL + i * bw + bw / 2}" y="${CH - 5}" text-anchor="${i === 0 ? "start" : i === 12 ? "end" : "middle"}">${t}</text>`; });
     return `<svg class="chart" viewBox="0 0 ${CW} ${CH}" role="img" aria-label="Lluvia por hora en este punto, medida y pronosticada">${g}</svg>`;
   }
+
+  // ---------- El mismo pronóstico ±6 h, pero para una estación puntual ----------
+  // Lo usan los globos de las estaciones del IMN y del IMHPA (red.js): es la misma superficie
+  // CR+Panamá de arriba, solo que muestreada en las coordenadas exactas de esa estación, para que
+  // se vea como un único sistema en vez de dos capas separadas por país.
+  async function puntoPronostico(lat, lon) {
+    await getSerie();
+    const vals = serie.steps.map((st) => sampleAt(st.grid, lat, lon));
+    const v = vals[cur];
+    const p = PALS[1];
+    const st = serie.steps[cur];
+    const past = vals.slice(0, 7).filter(Number.isFinite).reduce((a, b) => a + b, 0);
+    const fut = vals.slice(7).filter(Number.isFinite).reduce((a, b) => a + b, 0);
+    return `<div class="value-row"><span class="swatch" style="background:${Number.isFinite(v) ? C.bandColor(p, v) || "transparent" : "transparent"}"></span><span class="value-name">${leadText(st.h)} en este punto</span><b>${Number.isFinite(v) ? (v >= p.levels[0] ? `${C.fmtNum1.format(v)} mm` : "Sin lluvia") : "Sin estaciones cerca"}</b></div>
+      <div class="value-row"><span class="swatch"></span><span class="value-name">Últimas 7 horas medidas / próximas 6</span><b>${C.fmtNum.format(past)} / ${C.fmtNum.format(fut)} mm</b></div>
+      <p class="chart-title">Lluvia por hora (mm)</p>${serieChart(vals)}`;
+  }
+
+  // Rellena el hueco .pop-pron de un globo abierto (botón "Ver pronóstico ±6 h" en los globos de
+  // estaciones de red.js; mismo patrón que la ficha de 30 días de panama.js).
+  function pintarPronostico(globo) {
+    const raiz = globo && globo.getElement ? globo.getElement() : null;
+    const hueco = raiz ? raiz.querySelector(".pop-pron:not([data-listo])") : null;
+    if (!hueco || hueco.dataset.lat == null) return;
+    const lat = parseFloat(hueco.dataset.lat), lon = parseFloat(hueco.dataset.lon);
+    hueco.dataset.listo = "1";
+    hueco.innerHTML = `<button type="button" class="ficha-btn">Ver pronóstico ±6 h</button>`;
+    hueco.querySelector(".ficha-btn").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Calculando…";
+      try {
+        const html = await puntoPronostico(lat, lon);
+        hueco.innerHTML = `<div class="ficha">${html}</div>`;
+      } catch (e) {
+        hueco.innerHTML = `<p class="aviso-vacio">No se pudo calcular el pronóstico de este punto.</p>`;
+      }
+      if (globo.update) globo.update(); // el globo se reajusta al nuevo alto
+    });
+  }
+  map.on("popupopen", (e) => { try { pintarPronostico(e.popup); } catch (err) { /* globo sin este hueco */ } });
 })();
